@@ -5,3 +5,4 @@ qa/*.png
 .env*
 !.env.example
 .DS_Store
+!app/.env.production

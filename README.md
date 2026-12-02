@@ -40,11 +40,10 @@
 
 1. 이 폴더를 GitHub 저장소(예: `voice-to-value`)에 올립니다.
 2. 저장소 **Settings → Pages → Source: GitHub Actions**
-3. 저장소 **Settings → Secrets and variables → Actions → Variables → New repository variable**
-   - Name: `API_URL` / Value: 1-7에서 복사한 웹 앱 URL
+3. `app/.env.production`의 `VITE_API_URL`에 1-7에서 복사한 웹 앱 URL을 넣습니다(공개돼도 되는 값).
 4. `main`에 올리면 자동으로 검사(백엔드 시나리오 43개) → 빌드 → 배포됩니다. 주소: `https://<계정>.github.io/voice-to-value/`
 
-`API_URL`을 비워 두면 **미리보기 모드**로 배포됩니다. 브라우저 안에서 같은 `Code.gs`가 돌고, 데이터는 그 브라우저에만 저장됩니다.
+`VITE_API_URL`을 비워 두면 **미리보기 모드**로 배포됩니다. 브라우저 안에서 같은 `Code.gs`가 돌고, 데이터는 그 브라우저에만 저장됩니다.
 - 예시 계정: 상상인 · 2027001 · 900115
 - 관리자: ssiadmin · preview2027
 

@@ -29,11 +29,8 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm run test:backend
+      # 운영 API 주소는 app/.env.production 에 있습니다(공개 값).
       - run: npm run build
-        env:
-          # 저장소 Settings → Secrets and variables → Actions → Variables 에 API_URL 등록
-          # 비워 두면 미리보기 모드(브라우저 저장)로 배포됩니다.
-          VITE_API_URL: ${{ vars.API_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app/dist
