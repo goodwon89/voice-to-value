@@ -4,6 +4,7 @@ import { SCORE_LABEL_MAP, type SectionHeader, type SurveySession } from '../type
 import { Icon, Paragraphs, useUI } from '../ui';
 import type { StartTarget } from './Dashboard';
 import { personalize } from '../personalize';
+import { clearDraft, draftKey, loadDraft, saveDraft } from '../drafts';
 
 interface Props {
   sessionId: string;
@@ -15,6 +16,14 @@ interface Props {
 }
 
 const PLEDGE = '나는 본 오피니언 진단에 과장이나 편견 없이 솔직하고 성실하게 답변할 것을';
+
+// 응답 보호 안내 (익명 대신 실제 운영 방식 그대로)
+const PROTECT_SHORT = '응답은 통계로만 보고하며, 응답 때문에 불이익을 받는 일은 없습니다.';
+const protectLong = (multi: boolean) =>
+  '응답은 통계로만 보고하며, 3명 미만 집단의 결과는 따로 공개하지 않습니다. ' +
+  '개별 응답은 인재경영실 진단 담당자만 확인하고, 리더나 소속 조직에는 전달하지 않습니다. ' +
+  (multi ? '평가 대상 리더에게도 누가 어떻게 응답했는지 알리지 않습니다. ' : '') +
+  '응답 때문에 불이익을 받는 일은 없으니 평소 느끼신 그대로 답해 주세요.';
 
 function headerAt(session: SurveySession, idx: number): SectionHeader | undefined {
   return (session.sectionHeaders || []).find((h) => h.startIndex === idx);
@@ -29,12 +38,23 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
   const [showMissing, setShowMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const qRefs = useRef<Record<string, HTMLElement | null>>({});
+  const key = draftKey(me.empId, sessionId, target?.empId, target?.relation);
+  const startedAt = useRef<string>('');
+  const [restored, setRestored] = useState(0);
 
   useEffect(() => {
     api.getSession(sessionId).then((s) => {
       if (s.questions.some((q) => q.text.includes('예시 문항입니다.'))) {
         ui.alert('진단 불가', '선택하신 진단 세션에 아직 실제 진단 문항이 등록되지 않고 예시 문항만 등록되어 있습니다. 관리자에게 문의해 주세요.').then(onBack);
         return;
+      }
+      const d = loadDraft(key);
+      if (d && Object.keys(d.answers).length) {
+        const valid = new Set(s.questions.map((q) => q.id));
+        const kept = Object.fromEntries(Object.entries(d.answers).filter(([k]) => valid.has(k)));
+        setAnswers(kept);
+        startedAt.current = d.startedAt;
+        setRestored(Object.keys(kept).length);
       }
       setSession(s);
     }).catch(async (e) => {
@@ -51,18 +71,26 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
 
   const set = (id: string, v: string | number) => setAnswers((a) => ({ ...a, [id]: v }));
 
-  const leave = async () => {
-    if (answered > 0) {
-      const ok = await ui.confirm({ title: '진단 목록으로 이동', message: '작성 중인 응답은 저장되지 않습니다.\n진단 목록으로 이동하시겠습니까?', confirmText: '목록으로 이동', cancelText: '계속 작성' });
-      if (!ok) return;
-    }
+  // 고를 때마다 이 브라우저에 임시저장
+  useEffect(() => {
+    if (!session || !Object.keys(answers).length) return;
+    saveDraft(key, { answers, startedAt: startedAt.current });
+  }, [answers, session, key]);
+
+  const startAnswering = () => {
+    if (!startedAt.current) startedAt.current = new Date().toISOString();
+    setOathOpen(false);
+  };
+
+  const leave = () => {
+    if (answered > 0) ui.toast(`작성하던 응답 ${answered}개를 임시저장했습니다. 다시 열면 이어서 작성할 수 있습니다.`);
     onBack();
   };
 
   const submit = async () => {
     if (!session || busy) return;
     if (!pledged) {
-      await ui.alert('정성 서약 필요', '진단을 제출하기 위해서는 [정직한 응답 서약]에 체크(동의)를 해주셔야 최종 완료가 가능합니다.');
+      await ui.alert('응답 서약 필요', '진단을 제출하기 위해서는 [정직한 응답 서약]에 체크(동의)를 해주셔야 최종 완료가 가능합니다.');
       setOathOpen(true);
       return;
     }
@@ -83,10 +111,14 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
     if (!ok) return;
     setBusy(true);
     try {
-      await api.submit({ sessionId: session.id, targetEmpId: target?.empId, relation: target?.relation, answers });
+      await api.submit({ sessionId: session.id, targetEmpId: target?.empId, relation: target?.relation, answers, startedAt: startedAt.current || undefined });
+      clearDraft(key);
       onDone();
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'AUTH') { await ui.alert('제출 오류', `${e.message}\n작성한 응답은 이 화면을 닫으면 사라집니다. 다른 탭에서 다시 로그인한 뒤 이 화면에서 다시 제출해 주세요.`); }
+      if (e instanceof ApiError && e.code === 'AUTH') {
+        await ui.alert('다시 로그인해 주세요', '로그인이 만료되었습니다.\n작성하던 응답은 이 브라우저에 임시저장되어 있습니다. 다시 로그인한 뒤 같은 진단을 열면 이어서 제출할 수 있습니다.');
+        onAuthLost();
+      }
       else await ui.alert('제출 오류', e instanceof ApiError ? e.message : '진단 결과를 제출하는데 실패했습니다. 다시 시도해 주세요.');
     } finally { setBusy(false); }
   };
@@ -126,13 +158,13 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
 
           <div className="well stack s8 hide-m">
             <span className="label row" style={{ gap: 6 }}><Icon name="compass" className="icon sm" />진단 진행 및 핵심 안내</span>
-            <Paragraphs text={session.guidanceText || '본 설문은 임직원의 솔직한 의견을 수렴하여 더 나은 조직문화를 구축하기 위한 목적으로 익명이 철저히 보장됩니다.'} />
+            <Paragraphs text={session.guidanceText || PROTECT_SHORT} />
           </div>
 
           {pledged && (
             <div className="banner ok hide-m" style={{ flexDirection: 'column', gap: 6 }}>
               <span className="row" style={{ gap: 6 }}><Icon name="shield" className="icon sm" />정직한 응답 서약 완료</span>
-              <span style={{ fontWeight: 500, color: 'var(--text-2)' }}>{PLEDGE} 서약하였습니다.</span>
+              <span style={{ fontWeight: 500, color: 'var(--text-2)' }}>{PROTECT_SHORT}</span>
             </div>
           )}
 
@@ -141,6 +173,11 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
 
         {/* 본문 */}
         <div className="survey-main">
+          {restored > 0 && (
+            <div className="banner info" role="status" style={{ marginBottom: 16 }}>
+              <span>작성하던 응답 {restored}개를 불러왔습니다. 이어서 작성해 주세요.</span>
+            </div>
+          )}
           <header className="stack s16" style={{ marginBottom: 24 }}>
             <span className="label">{multi ? '리더십 다면진단' : session.type}</span>
             <h1>{session.title}</h1>
@@ -228,7 +265,7 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
 
             <div className="stack s16" style={{ alignItems: 'center', padding: '40px 0 16px' }}>
               <div className="banner info" style={{ width: '100%', justifyContent: 'center', textAlign: 'center' }}>
-                아래 버튼을 클릭하고 최종 제출완료 안내가 나올 때까지 대기하여 주시기 바랍니다. (3초 내외 소요)
+                제출 버튼을 누른 뒤 완료 화면이 나올 때까지 잠시 기다려 주세요. 응답은 고를 때마다 이 브라우저에 임시저장됩니다.
               </div>
               <p className="small faint mono">{answered}/{total} 문항 응답</p>
               <button type="submit" className="btn" style={{ minWidth: 240 }} disabled={busy}>{busy ? '결과 제출 중…' : '결과 제출하기'}</button>
@@ -244,7 +281,7 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
             <div className="modal-h"><h2 id="oath-h">정직한 응답 서약</h2></div>
             <div className="modal-b stack s16">
               <p className="muted">본 오피니언 진단은 임직원의 솔직하고 숨김없는 의견을 바탕으로 우리 조직의 더 나은 조직문화와 긍정적인 가치를 정립하고자 실시되는 진단입니다.</p>
-              <span className="chip acc" style={{ alignSelf: 'flex-start' }}>본 진단은 철저하게 익명이 보장됩니다</span>
+              <div className="banner info" style={{ fontWeight: 500 }}><span>{protectLong(multi)}</span></div>
               <label className={`pledge ${pledged ? 'on' : ''}`}>
                 <input type="checkbox" checked={pledged} onChange={(e) => setPledged(e.target.checked)} />
                 <span>{PLEDGE} 서약합니다.</span>
@@ -252,7 +289,7 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
             </div>
             <div className="modal-f">
               <button className="btn line" onClick={() => { setOathOpen(false); onBack(); }}>취소 후 돌아가기</button>
-              <button className="btn" disabled={!pledged} onClick={() => setOathOpen(false)}><Icon name="shield" className="icon sm" />서약 완료 후 진단 시작</button>
+              <button className="btn" disabled={!pledged} onClick={startAnswering}><Icon name="shield" className="icon sm" />서약 완료 후 진단 시작</button>
             </div>
           </div>
         </div>

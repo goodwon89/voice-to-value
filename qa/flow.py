@@ -94,7 +94,7 @@ def run(width, height, theme, tag):
         page.fill("#secret", "preview2027")
         page.click("button:has-text('본인 인증 및 시작')")
         page.wait_for_selector("text=진단 세션 관리")
-        page.wait_for_selector("text=키값: C2027")
+        page.wait_for_selector("text=진단 키 C2027")
         shot(page, f"{tag}-12-admin"); check_overflow(page, f"{tag} admin")
         page.locator(".list-item:has-text('C2027') button:has-text('참여 현황')").click()
         page.wait_for_selector("text=총 참여율")

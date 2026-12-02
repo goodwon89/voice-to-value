@@ -82,8 +82,8 @@ export default function SessionEdit({ initial, sessions, onBack, onSaved }: Prop
 
   const save = async () => {
     const id = s.id.trim();
-    if (!id) return ui.alert('알림', '진단 고유 키를 입력해 주세요. (예: S2026A)');
-    if (!exists && sessions.some((x) => x.id === id)) return ui.alert('알림', `이미 사용 중인 진단 고유 키 [${id}] 입니다. 다른 고유 키를 선택하거나 생성해 주세요.`);
+    if (!id) return ui.alert('알림', '진단 키를 입력해 주세요. (예: C2027)');
+    if (!exists && sessions.some((x) => x.id === id)) return ui.alert('알림', `[${id}]는 이미 쓰고 있는 진단 키입니다. 다른 키로 정해 주세요.`);
     if (!s.title.trim()) return ui.alert('알림', '진단 제목을 입력해 주세요.');
     if (s.startDate > s.endDate) return ui.alert('알림', '종료일이 시작일보다 빠릅니다. 기간을 확인해 주세요.');
     setBusy(true);
@@ -104,13 +104,13 @@ export default function SessionEdit({ initial, sessions, onBack, onSaved }: Prop
         <div className="row between"><h2>진단 상세 설정</h2></div>
         <div className="grid g2">
           <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label htmlFor="sid">진단 고유 키 (진단 코드)</label>
+            <label htmlFor="sid">진단 키</label>
             <div className="row" style={{ flexWrap: 'nowrap' }}>
-              <input id="sid" type="text" className="mono" value={s.id} disabled={exists} placeholder="예: S2026A"
+              <input id="sid" type="text" className="mono" value={s.id} disabled={exists} placeholder="예: C2027"
                 onChange={(e) => up({ id: e.target.value.replace(/[^a-zA-Z0-9\-_]/g, '').toUpperCase() })} />
-              {!exists && <button type="button" className="btn sec2" onClick={() => up({ id: randomKey() })}>키 무작위 생성</button>}
+              {!exists && <button type="button" className="btn sec2" onClick={() => up({ id: randomKey() })}>키 새로 만들기</button>}
             </div>
-            <span className="help">{exists ? '※ 이미 등록 완료된 동일 키의 기존 진단 세션이 존재하여 키값을 수정할 수 없습니다.' : '※ 대상자 명단 엑셀 업로드 시 매핑할 영문/숫자 형태의 고유 식별자 키입니다. 중복되지 않고 심플한 키를 권장합니다.'}</span>
+            <span className="help">{exists ? '저장된 진단은 키를 바꿀 수 없습니다.' : '대상자 명단을 올릴 때 이 키로 진단을 고릅니다. 영문·숫자로, 짧고 겹치지 않게 정해 주세요. (예: C2027)'}</span>
           </div>
           <div className="field">
             <label htmlFor="stype">진단 분류</label>
@@ -161,7 +161,7 @@ export default function SessionEdit({ initial, sessions, onBack, onSaved }: Prop
                 <button className="btn sm" onClick={() => loadDefault('리더십')}>리더십 31문항 불러오기</button>
               </div>
             </div>
-            <p className="small muted">엑셀 파일을 업로드하여 진단 문항을 일괄 등록할 수 있습니다.<br /><b>형식: ID, Type, Text, Options (콤마 구분)</b></p>
+            <p className="small muted">엑셀 파일을 업로드하여 진단 문항을 일괄 등록할 수 있습니다.<br /><b>형식: ID, Type, Text, Options(콤마 구분), 구분, 측정요소, 해석방향</b> — 뒤의 세 열은 결과 파일의 문항설명 시트에 쓰입니다(선택).</p>
             <label className="drop">
               <input type="file" accept=".xlsx,.xls" onChange={uploadQ} />
               <Icon name="upload" /><br />클릭하거나 파일을 드래그하세요

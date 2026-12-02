@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api';
-import { exportIncomplete, exportResults } from '../../excel';
+import { exportIncomplete, exportResults, MULTI_RULE } from '../../excel';
+import * as XLSX from 'xlsx';
 import type { Assignment, SubmissionKey, SurveySession } from '../../types';
 import { Icon, useUI } from '../../ui';
 
@@ -19,6 +20,7 @@ export default function SessionResults({ session, assignments, setAssignments, o
   const [q, setQ] = useState('');
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [onlyShort, setOnlyShort] = useState(true);
 
   const load = () => api.submissions(session.id).then(setSubs).catch((e) => { setSubs([]); ui.toast(e.message, true); });
   useEffect(() => { load(); }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -52,6 +54,42 @@ export default function SessionResults({ session, assignments, setAssignments, o
   const vDone = view.filter(isDone);
   const vTodo = view.filter((a) => !isDone(a));
   const incompleteAll = targets.filter((a) => !isDone(a));
+
+  // 피진단자별 다면 기준 충족 현황
+  type Cov = { 사번: string; 성명: string; 그룹사명: string; a: Record<string, number>; d: Record<string, number>; status: '충족' | '응답 미달' | '배정 미달' };
+  const coverage = useMemo<Cov[]>(() => {
+    if (!multi) return [];
+    const m = new Map<string, Cov>();
+    targets.forEach((x) => {
+      const id = x['피진단자 사번'] || '';
+      if (!m.has(id)) {
+        const self = assignments.find((y) => y.사번 === id);
+        m.set(id, { 사번: id, 성명: x['피진단자 성명'] || '', 그룹사명: self?.그룹사명 || x.그룹사명 || '', a: {}, d: {}, status: '충족' });
+      }
+      const c = m.get(id)!;
+      const rel = x['피진단자와의 관계'] || '-';
+      c.a[rel] = (c.a[rel] || 0) + 1;
+      if (isDone(x)) c.d[rel] = (c.d[rel] || 0) + 1;
+    });
+    const rules = Object.entries(MULTI_RULE) as [string, number][];
+    return [...m.values()].map((c) => {
+      const assignedShort = rules.some(([r, n]) => (c.a[r] || 0) < n);
+      const doneShort = rules.some(([r, n]) => (c.d[r] || 0) < n);
+      return { ...c, status: assignedShort ? '배정 미달' : doneShort ? '응답 미달' : '충족' } as Cov;
+    }).sort((x, y) => (x.status === y.status ? x.성명.localeCompare(y.성명, 'ko') : x.status === '충족' ? 1 : y.status === '충족' ? -1 : x.status.localeCompare(y.status, 'ko')));
+  }, [targets, doneSet, assignments, multi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const covCount = (st: Cov['status']) => coverage.filter((c) => c.status === st).length;
+  const covView = onlyShort ? coverage.filter((c) => c.status !== '충족') : coverage;
+  const downloadCoverage = () => {
+    const rows = coverage.map((c) => ({
+      피진단자사번: c.사번, 성명: c.성명, 그룹사명: c.그룹사명, 상태: c.status,
+      '본인 응답': `${c.d['본인'] || 0}/${c.a['본인'] || 0}`,
+      '상사 응답': `${c.d['상사'] || 0}/${c.a['상사'] || 0}`, '동료 응답': `${c.d['동료'] || 0}/${c.a['동료'] || 0}`, '구성원 응답': `${c.d['구성원'] || 0}/${c.a['구성원'] || 0}`,
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), '다면기준');
+    XLSX.writeFile(wb, `${session.title}_다면기준현황.xlsx`);
+  };
 
   const download = async () => {
     setBusy(true);
@@ -99,15 +137,15 @@ export default function SessionResults({ session, assignments, setAssignments, o
           {!done && <span className="chip line">미완료</span>}
           {confirmKey !== k && (
             <button className="btn xs ghost" style={{ color: 'var(--bad)' }} onClick={() => setConfirmKey(k)} title={done ? '응답 기록을 삭제하여 재응답할 수 있게 합니다.' : '해당 임직원의 진단 배정을 삭제합니다.'}>
-              {done ? '응답 삭제' : '대상자 삭제'}
+              {done ? '응답 삭제' : '배정 삭제'}
             </button>
           )}
         </div>
         {confirmKey === k && (
           <div className="confirm-row">
-            <span style={{ marginRight: 'auto' }}>{done ? '응답 데이터를 정말 삭제할까요? (복구 불가능)' : '대상자 배정을 정말 삭제할까요? (복구 불가능)'}</span>
+            <span style={{ marginRight: 'auto' }}>{done ? '이 응답을 지우면 되돌릴 수 없습니다. 해당 임직원은 다시 응답할 수 있습니다.' : '이 배정을 지우면 되돌릴 수 없습니다.'}</span>
             <button className="btn xs line" onClick={() => setConfirmKey(null)}>취소</button>
-            <button className="btn xs danger" onClick={() => (done ? delResult(a) : delAssign(a))}>{done ? '확인 시 삭제됨' : '확인'}</button>
+            <button className="btn xs danger" onClick={() => (done ? delResult(a) : delAssign(a))}>{done ? '응답 삭제' : '배정 삭제'}</button>
           </div>
         )}
       </div>
@@ -121,8 +159,8 @@ export default function SessionResults({ session, assignments, setAssignments, o
       <section className="card admin-section stack s24">
         <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div className="stack s8">
-            <div className="row"><h2>{session.title} - 참여 현황</h2><span className="chip acc">{multi ? '다면진단' : '일반지표'}</span></div>
-            <p className="small faint">실시간 참여 정보 및 그룹사별 통계 모니터링</p>
+            <div className="row"><h2>{session.title} - 참여 현황</h2><span className="chip acc">{multi ? '다면진단' : '일반진단'}</span></div>
+            <p className="small faint">새로고침을 누르면 최신 제출 현황을 불러옵니다.</p>
           </div>
           <div className="btns">
             <button className="btn sm line" onClick={() => { setSubs(null); load(); }}><Icon name="refresh" className="icon sm" />새로고침</button>
@@ -138,6 +176,42 @@ export default function SessionResults({ session, assignments, setAssignments, o
               <div className="kpi"><span className="kpi-l">참여 완료 건수</span><span className="kpi-v">{doneCount}<small>건</small></span></div>
               <div className="kpi"><span className="kpi-l">배정 대상 건수</span><span className="kpi-v">{total}<small>건</small></span></div>
             </div>
+
+            {multi && (
+              <div className="stack s16">
+                <div className="row between">
+                  <div className="stack s8">
+                    <b className="row" style={{ gap: 6 }}><Icon name="target" className="icon sm" />피진단자별 다면 기준 현황</b>
+                    <p className="small faint">기준: 상사 {MULTI_RULE.상사}명 · 동료 {MULTI_RULE.동료}명 · 구성원 {MULTI_RULE.구성원}명 이상 응답 ('26 해석 원칙). 숫자는 응답/배정입니다.</p>
+                  </div>
+                  <div className="btns">
+                    <span className="chip ok">충족 {covCount('충족')}</span>
+                    <span className="chip warn">응답 미달 {covCount('응답 미달')}</span>
+                    <span className="chip bad">배정 미달 {covCount('배정 미달')}</span>
+                    <label className="check small"><input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} />미달만 보기</label>
+                    <button className="btn xs line" onClick={downloadCoverage}><Icon name="download" className="icon sm" />엑셀</button>
+                  </div>
+                </div>
+                <div className="tbl-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
+                  <table>
+                    <thead><tr><th>피진단자</th><th>그룹사</th><th>상태</th><th className="r">본인</th><th className="r">상사</th><th className="r">동료</th><th className="r">구성원</th></tr></thead>
+                    <tbody>
+                      {covView.map((c) => (
+                        <tr key={c.사번}>
+                          <td>{c.성명} <span className="tiny faint mono">{c.사번}</span></td>
+                          <td>{c.그룹사명}</td>
+                          <td><span className={`chip ${c.status === '충족' ? 'ok' : c.status === '응답 미달' ? 'warn' : 'bad'}`}>{c.status}</span></td>
+                          <td className="r mono">{c.d['본인'] || 0}/{c.a['본인'] || 0}</td>
+                          {(Object.entries(MULTI_RULE) as [string, number][]).map(([r, n]) => <td key={r} className="r mono" style={{ color: (c.d[r] || 0) < n ? 'var(--warn)' : undefined }}>{c.d[r] || 0}/{c.a[r] || 0}</td>)}
+                        </tr>
+                      ))}
+                      {!covView.length && <tr><td colSpan={7} className="faint" style={{ textAlign: 'center' }}>{coverage.length ? '미달인 피진단자가 없습니다.' : '배정된 피진단자가 없습니다.'}</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="tiny faint">배정 미달은 배정 인원부터 기준보다 적어 모두 응답해도 기준을 채울 수 없는 경우입니다. 명단을 보완해 다시 올려 주세요.</p>
+              </div>
+            )}
 
             <div className="stack s16">
               <div className="row between">
@@ -174,14 +248,14 @@ export default function SessionResults({ session, assignments, setAssignments, o
               </div>
               <div className="grid g2">
                 <div className="stack s8">
-                  <div className="row between"><b className="row" style={{ gap: 6 }}><span className="dot ok" />참여 완료자 ({vDone.length}명)</b><span className="chip ok">Complete</span></div>
+                  <div className="row between"><b className="row" style={{ gap: 6 }}><span className="dot ok" />참여 완료자 ({vDone.length}명)</b><span className="chip ok">완료</span></div>
                   <div className="scroll-box list" style={{ maxHeight: 520 }}>
                     {vDone.map((a) => <Person key={keyOf(a)} a={a} done />)}
                     {!vDone.length && <div className="empty">참여 완료자가 없습니다.</div>}
                   </div>
                 </div>
                 <div className="stack s8">
-                  <div className="row between"><b className="row" style={{ gap: 6 }}><span className="dot bad" />미참여자 ({vTodo.length}명)</b><span className="chip bad">Incomplete</span></div>
+                  <div className="row between"><b className="row" style={{ gap: 6 }}><span className="dot bad" />미참여자 ({vTodo.length}명)</b><span className="chip bad">미완료</span></div>
                   <div className="scroll-box list" style={{ maxHeight: 520 }}>
                     {vTodo.map((a) => <Person key={keyOf(a)} a={a} done={false} />)}
                     {!vTodo.length && <div className="empty" style={{ color: 'var(--ok)' }}>해당 그룹사는 배정된 모든 인원이 완료했습니다.</div>}

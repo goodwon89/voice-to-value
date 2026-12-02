@@ -82,7 +82,7 @@ export default function Login({ onLoggedIn }: Props) {
             </div>
             {!isAdmin && (
               <div className="field">
-                <label htmlFor="company">그룹사 (Group Company)</label>
+                <label htmlFor="company">그룹사</label>
                 <select id="company" value={company} onChange={(e) => setCompany(e.target.value)} translate="no">
                   <option value="">그룹사를 선택하세요</option>
                   {companies.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -90,7 +90,7 @@ export default function Login({ onLoggedIn }: Props) {
               </div>
             )}
             <div className="field">
-              <label htmlFor="emp">사번 (Employee ID)</label>
+              <label htmlFor="emp">사번</label>
               <input id="emp" type="text" inputMode="text" autoComplete="username" placeholder="사번을 입력하세요" value={empId} onChange={(e) => setEmpId(e.target.value)} required />
             </div>
             <div className="field">

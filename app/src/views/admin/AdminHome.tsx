@@ -1,7 +1,8 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { api, ApiError } from '../../api';
-import { downloadEmployeeTemplate, parseAssignments } from '../../excel';
-import type { Assignment, SurveySession } from '../../types';
+import { downloadEmployeeTemplate, parseAssignments, MULTI_RULE, type UploadPreview } from '../../excel';
+import * as XLSX from 'xlsx';
+import { GROUP_COMPANIES, type Assignment, type SurveySession } from '../../types';
 import { Icon, fmtDay, useUI } from '../../ui';
 
 interface Props {
@@ -12,9 +13,10 @@ interface Props {
   onEdit: (s: SurveySession) => void;
   onNew: () => void;
   onResults: (s: SurveySession) => void;
+  onResetAll: () => void;
 }
 
-export default function AdminHome({ sessions, assignments, setSessions, setAssignments, onEdit, onNew, onResults }: Props) {
+export default function AdminHome({ sessions, assignments, setSessions, setAssignments, onEdit, onNew, onResults, onResetAll }: Props) {
   const ui = useUI();
   const [uploadSessionId, setUploadSessionId] = useState('');
   const [manual, setManual] = useState(false);
@@ -22,6 +24,7 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
   const [filter, setFilter] = useState('all');
   const [busy, setBusy] = useState(false);
   const [resetId, setResetId] = useState('');
+  const [preview, setPreview] = useState<(UploadPreview & { key: string; file: string }) | null>(null);
 
   const targetKey = manual ? manualId.trim() : uploadSessionId;
   const filtered = useMemo(() => assignments.filter((a) => filter === 'all' || (filter === '__none__' ? !a.sessionId : a.sessionId === filter)), [assignments, filter]);
@@ -41,23 +44,32 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!targetKey) { ui.alert('알림', '업로드하기 전에 대상자를 참여시킬 진단 고유 키를 먼저 선택하거나 입력해 주세요.'); return; }
-    const parsed = await parseAssignments(file, assignments).catch(() => null);
-    if (!parsed) { ui.alert('오류', '파일 처리 중 오류가 발생했습니다.'); return; }
-    if (!parsed.ok) { ui.alert('업로드 실패', parsed.message); return; }
-    const prev = assignments.filter((a) => a.sessionId === targetKey).length;
-    const ok = await ui.confirm({
-      title: '명단 업로드 확인',
-      message: `[${targetKey}] 진단의 기존 배정 ${prev}건을 지우고 새 명단 ${parsed.rows.length}건(사번 기준 ${parsed.people}명)으로 바꿉니다.\n이미 제출된 응답은 그대로 유지됩니다.`,
-      confirmText: '업로드', cancelText: '취소',
-    });
-    if (!ok) return;
+    if (!targetKey) { ui.alert('알림', '업로드하기 전에 대상자를 참여시킬 진단 키를 먼저 선택하거나 입력해 주세요.'); return; }
+    const sess = sessions.find((x) => x.id === targetKey);
+    const companies = [...new Set([...GROUP_COMPANIES, ...assignments.map((a) => a.그룹사명 || '').filter(Boolean)])];
+    try {
+      const p = await parseAssignments(file, assignments, sess?.surveyType || '일반', companies);
+      setPreview({ ...p, key: targetKey, file: file.name });
+    } catch { ui.alert('오류', '파일 처리 중 오류가 발생했습니다. 엑셀 파일(.xlsx)인지 확인해 주세요.'); }
+  };
+
+  const commit = async () => {
+    if (!preview || preview.errors.length) return;
     setBusy(true);
     try {
-      setAssignments(await api.uploadAssignments(targetKey, parsed.rows));
-      ui.alert('업로드 성공', `${parsed.rows.length}건의 명단(사번 기준 ${parsed.people}명)이 진단 키 [${targetKey}]에 배정되어 성공적으로 저장되었습니다.`);
+      setAssignments(await api.uploadAssignments(preview.key, preview.rows));
+      ui.alert('업로드 완료', `${preview.rows.length}건(사번 기준 ${preview.people}명)을 진단 키 [${preview.key}]에 저장했습니다.`);
+      setPreview(null);
     } catch (err) { ui.alert('업로드 실패', err instanceof ApiError ? err.message : '명단을 저장하지 못했습니다.'); }
     finally { setBusy(false); }
+  };
+
+  const downloadShort = () => {
+    if (!preview) return;
+    const ws = XLSX.utils.json_to_sheet(preview.shortTargets.map((t) => ({ 사번: t.사번, 성명: t.성명, 그룹사명: t.그룹사명, 본인: t.본인, 상사: t.상사, 동료: t.동료, 구성원: t.구성원 })));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '기준미달');
+    XLSX.writeFile(wb, `${preview.key}_다면기준미달_배정.xlsx`);
   };
 
   const resetPw = async () => {
@@ -81,7 +93,7 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
             <div className="list-item" key={s.id}>
               <div className="grow stack s8">
                 <div className="row">
-                  <span className="chip line mono">키값: {s.id}</span>
+                  <span className="chip line mono">진단 키 {s.id}</span>
                   <span className="chip acc">{s.type}</span>
                   <span className="chip">{s.surveyType === '다면' ? '다면진단' : '일반진단'}</span>
                   <span className="small faint mono">{fmtDay(s.startDate)} ~ {fmtDay(s.endDate)}</span>
@@ -130,36 +142,101 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
             </div>
 
             <div className="stack s8">
-              <span className="flabel"><span className="steps-num">1</span>대상자를 참여시킬 진단 세션 지정</span>
+              <span className="flabel"><span className="steps-num">1</span>명단을 올릴 진단 선택</span>
               <div className="field">
                 <label htmlFor="up-sess" className="small">진단 세션 선택</label>
                 <select id="up-sess" value={manual ? '__manual__' : uploadSessionId} onChange={(e) => {
                   if (e.target.value === '__manual__') { setManual(true); setUploadSessionId(''); }
                   else { setManual(false); setUploadSessionId(e.target.value); }
                 }}>
-                  <option value="">-- 진단 고유 키를 선택해 주세요 --</option>
+                  <option value="">진단을 선택해 주세요</option>
                   {sessions.map((s) => <option key={s.id} value={s.id}>[{s.id}] {s.title} ({s.surveyType})</option>)}
-                  <option value="__manual__">-- 직접 고유 키 입력 --</option>
+                  <option value="__manual__">진단 키 직접 입력</option>
                 </select>
               </div>
               {(manual || uploadSessionId) && (
                 <div className="field">
-                  <label htmlFor="up-key" className="small">지정된 진단 고유 키 (매핑용)</label>
+                  <label htmlFor="up-key" className="small">진단 키</label>
                   <input id="up-key" type="text" className="mono" value={manual ? manualId : uploadSessionId} disabled={!manual}
                     onChange={(e) => setManualId(e.target.value.replace(/[^a-zA-Z0-9\-_]/g, '').toUpperCase())}
-                    placeholder="배정할 진단의 고유 키를 직접 입력해 주세요 (영문/숫자)" />
-                  <span className="help">{manual ? '※ 입력하신 임의의 고유 키를 평가자 대상들에게 할당 매핑시킵니다.' : '※ 선택한 세션의 고유 식별키가 명단에 자동 입력되어 업로드됩니다.'}</span>
+                    placeholder="영문·숫자로 입력해 주세요" />
+                  <span className="help">{manual ? '입력한 진단 키로 명단을 저장합니다. 같은 키의 진단 세션을 만들어야 임직원에게 보입니다.' : '선택한 진단의 키로 명단을 저장합니다.'}</span>
                 </div>
               )}
             </div>
 
             <div className="stack s8">
-              <span className="flabel"><span className="steps-num">2</span>진단 대상자 명단 엑셀 업로드 (.xlsx, .xls)</span>
+              <span className="flabel"><span className="steps-num">2</span>명단 엑셀 올리기 (.xlsx, .xls) — 저장 전에 검토 화면이 나옵니다</span>
               <label className="drop">
                 <input type="file" accept=".xlsx,.xls" onChange={upload} disabled={busy} />
                 <Icon name="upload" /><br />{busy ? '업로드 중…' : '클릭하거나 업로드할 엑셀 파일을 드래그하세요'}
               </label>
             </div>
+
+            {preview && (
+              <div className="card tight stack s16" style={{ borderColor: preview.errors.length ? 'var(--bad)' : 'var(--accent)', boxShadow: `0 0 0 1px ${preview.errors.length ? 'var(--bad)' : 'var(--accent)'}` }} role="region" aria-label="업로드 검토">
+                <div className="stack s8">
+                  <span className="label">업로드 검토 · 아직 저장하지 않았습니다</span>
+                  <b>{preview.file} → [{preview.key}]</b>
+                  <p className="small muted">
+                    {preview.rows.length}건 · 사번 기준 {preview.people}명
+                    {preview.targets > 0 && ` · 피진단자 ${preview.targets}명`}
+                    {` · 기존 배정 ${assignments.filter((a) => a.sessionId === preview.key).length}건은 이 명단으로 바뀝니다(제출된 응답은 유지).`}
+                  </p>
+                  <div className="row" style={{ gap: 6 }}>
+                    {preview.byCompany.map(([c, n]) => <span key={c} className="chip line">{c} {n}명</span>)}
+                  </div>
+                  {preview.byRelation.length > 0 && (
+                    <div className="row" style={{ gap: 6 }}>
+                      {preview.byRelation.map(([r, n]) => <span key={r} className="chip">{r} {n}건</span>)}
+                    </div>
+                  )}
+                </div>
+                {preview.errors.length > 0 && (
+                  <div className="stack s8">
+                    <b className="small" style={{ color: 'var(--bad)' }}>오류 {preview.errors.length}건 — 고친 뒤 다시 올려 주세요</b>
+                    <div className="scroll-box stack s8" style={{ maxHeight: 200 }}>
+                      {preview.errors.map((x, i) => <p key={i} className="small" style={{ color: 'var(--bad)' }}>{x.row ? <b className="mono">{x.row}행 </b> : null}{x.msg}</p>)}
+                    </div>
+                  </div>
+                )}
+                {preview.warnings.length > 0 && (
+                  <div className="stack s8">
+                    <b className="small" style={{ color: 'var(--warn)' }}>확인 필요 {preview.warnings.length}건 — 저장은 가능합니다</b>
+                    <div className="scroll-box stack s8" style={{ maxHeight: 200 }}>
+                      {preview.warnings.map((x, i) => <p key={i} className="small" style={{ color: 'var(--warn)' }}>{x.row ? <b className="mono">{x.row}행 </b> : null}{x.msg}</p>)}
+                    </div>
+                  </div>
+                )}
+                {preview.shortTargets.length > 0 && (
+                  <div className="stack s8">
+                    <div className="row between">
+                      <b className="small">다면 기준 미달 배정 ({preview.shortTargets.length}명 · 기준 상사 {MULTI_RULE.상사} · 동료 {MULTI_RULE.동료} · 구성원 {MULTI_RULE.구성원})</b>
+                      <button className="btn xs line" onClick={downloadShort}><Icon name="download" className="icon sm" />엑셀</button>
+                    </div>
+                    <div className="tbl-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+                      <table>
+                        <thead><tr><th>피진단자</th><th>그룹사</th><th className="r">본인</th><th className="r">상사</th><th className="r">동료</th><th className="r">구성원</th></tr></thead>
+                        <tbody>
+                          {preview.shortTargets.slice(0, 200).map((t) => (
+                            <tr key={t.사번}><td>{t.성명} <span className="tiny faint mono">{t.사번}</span></td><td>{t.그룹사명}</td>
+                              <td className="r">{t.본인}</td>
+                              <td className="r" style={{ color: t.상사 < MULTI_RULE.상사 ? 'var(--warn)' : undefined }}>{t.상사}</td>
+                              <td className="r" style={{ color: t.동료 < MULTI_RULE.동료 ? 'var(--warn)' : undefined }}>{t.동료}</td>
+                              <td className="r" style={{ color: t.구성원 < MULTI_RULE.구성원 ? 'var(--warn)' : undefined }}>{t.구성원}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+                {!preview.errors.length && !preview.warnings.length && <p className="banner ok small">문제가 없습니다.</p>}
+                <div className="btns">
+                  <button className="btn line" onClick={() => setPreview(null)}>취소</button>
+                  <button className="btn" onClick={commit} disabled={busy || preview.errors.length > 0}>{busy ? '저장 중…' : `${preview.rows.length}건 저장`}</button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="stack s16">
@@ -167,10 +244,10 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
               <b>기등록 대상자 목록 ({filtered.length}건)</b>
             </div>
             <div className="field">
-              <label htmlFor="flt" className="small">진단 키 필터링</label>
+              <label htmlFor="flt" className="small">진단별 보기</label>
               <select id="flt" value={filter} onChange={(e) => setFilter(e.target.value)}>
                 <option value="all">전체 기등록 대상자 보기</option>
-                <option value="__none__">지정된 진단 고유 키 없음</option>
+                <option value="__none__">진단 키 없음</option>
                 {sessions.map((s) => <option key={s.id} value={s.id}>[{s.id}] {s.title} ({s.surveyType})</option>)}
               </select>
             </div>
@@ -181,7 +258,7 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
                     <div className="row" style={{ gap: 6 }}>
                       <b className="small">{a.이름}{a.직위 ? ` (${a.직위})` : ''}</b>
                       <span className="chip">{a['진단 구분'] || '일반'}</span>
-                      {a.sessionId && <span className="chip line mono">키: {a.sessionId}</span>}
+                      {a.sessionId && <span className="chip line mono">{a.sessionId}</span>}
                     </div>
                     {a['피진단자 성명'] && <p className="tiny" style={{ color: 'var(--accent-strong)', fontWeight: 700 }}>피진단자: {a['피진단자 성명']} ({a['피진단자와의 관계']})</p>}
                   </div>
@@ -196,7 +273,8 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
       </section>
 
       <section className="card admin-section">
-        <div className="row between"><h2>임직원 비밀번호 초기화</h2></div>
+        <div className="row between"><h2>계정 · 설정</h2></div>
+        <h3 style={{ marginBottom: 8 }}>임직원 비밀번호 초기화</h3>
         <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
           <div className="field" style={{ flex: '1 1 220px', maxWidth: 320 }}>
             <label htmlFor="rst">사번</label>
@@ -204,6 +282,12 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
             <input id="rst" type="text" value={resetId} onChange={(e) => setResetId(e.target.value)} placeholder="예: 2027001" />
           </div>
           <button className="btn line" onClick={resetPw} disabled={!resetId.trim()}><Icon name="key" className="icon sm" />비밀번호 초기화</button>
+        </div>
+        <div className="divider" style={{ margin: '24px 0' }} />
+        <div className="stack s8">
+          <h3 style={{ color: 'var(--bad)' }}>위험 작업</h3>
+          <p className="small muted">모든 진단 세션, 대상자 명단, 제출 결과, 임직원 비밀번호를 지웁니다. 되돌릴 수 없으니 먼저 결과 엑셀을 내려받아 두세요.</p>
+          <div><button className="btn sm danger" onClick={onResetAll}>전체 초기화</button></div>
         </div>
       </section>
     </>

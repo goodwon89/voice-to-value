@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api, auth, IS_PREVIEW } from './api';
 import type { Assignment, LoginResult, SurveySession } from './types';
 import { Icon, LoadBar, useUI, todayKST } from './ui';
+import { clearDraftsFor, sweepDrafts } from './drafts';
 import Login from './views/Login';
 import Dashboard, { type StartTarget } from './views/Dashboard';
 import Survey from './views/Survey';
@@ -56,7 +57,11 @@ export default function App() {
 
   useEffect(() => { document.title = `${SCREEN_TITLES[view.name]} · Voice to Value`; window.scrollTo(0, 0); }, [view]);
 
+  useEffect(() => { sweepDrafts(); }, []);
+
   const logout = useCallback(async () => {
+    const cur = auth.get();
+    if (cur?.empId) clearDraftsFor(cur.empId); // 직접 로그아웃하면 임시저장도 지움(공용 PC 대비)
     await api.logout();
     auth.clear();
     setWho(null);
@@ -76,10 +81,10 @@ export default function App() {
     try {
       const d = await api.adminLoad();
       setSessions(d.sessions); setAssignments(d.assignments);
-      if (notify) ui.toast('최신 진단 세션과 대상자 명단을 불러왔습니다.');
+      if (notify) ui.toast('최신 내용으로 새로 고쳤습니다.');
     } catch (e) {
       if ((e as { code?: string }).code === 'AUTH') authLost();
-      else ui.alert('동기화 오류', `데이터 연결 중 오류가 발생했습니다: ${(e as Error).message}`);
+      else ui.alert('불러오기 오류', `데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.\n(${(e as Error).message})`);
     } finally { setSyncing(false); }
   }, [ui, authLost]);
 
@@ -94,11 +99,11 @@ export default function App() {
   const resetAll = async () => {
     const ok = await ui.confirm({
       title: '전체 데이터 초기화 실행',
-      message: '※ 경고: 모든 진단 세션, 업로드된 대상자 명단, 제출된 설문 결과, 임직원 비밀번호를 완전히 삭제합니다.\n\n이 작업은 되돌릴 수 없습니다. 먼저 결과 엑셀을 내려받아 두세요.',
-      confirmText: '예, 완전히 초기화합니다', cancelText: '취소', danger: true, typeToConfirm: '전체 초기화',
+      message: '모든 진단 세션, 대상자 명단, 제출 결과, 임직원 비밀번호를 지웁니다.\n되돌릴 수 없습니다. 먼저 결과 엑셀을 내려받아 두세요.',
+      confirmText: '전체 초기화', cancelText: '취소', danger: true, typeToConfirm: '전체 초기화',
     });
     if (!ok) return;
-    try { await api.resetAll('전체 초기화'); await loadAdmin(); ui.alert('시스템 초기화 완료', '성공적으로 전체 데이터가 초기화되었습니다.'); }
+    try { await api.resetAll('전체 초기화'); await loadAdmin(); ui.alert('초기화 완료', '전체 데이터를 지웠습니다.'); }
     catch (e) { ui.alert('초기화 오류', `초기화 과정 중 오류가 발생했습니다: ${(e as Error).message}`); }
   };
 
@@ -133,9 +138,8 @@ export default function App() {
           <div className="hdr-tools">
             {isAdmin && (
               <>
-                <span className="chip acc hide-sm"><Icon name="shield" className="icon sm" />Admin Panel</span>
-                <button className="btn xs line hide-sm" onClick={() => loadAdmin(true)} disabled={syncing}><Icon name="refresh" className="icon sm" />{syncing ? '동기화 중…' : 'DB 동기화'}</button>
-                <button className="btn xs ghost hide-sm" style={{ color: 'var(--bad)' }} onClick={resetAll}>전체 초기화</button>
+                <span className="chip acc hide-sm"><Icon name="shield" className="icon sm" />관리자</span>
+                <button className="icon-btn" onClick={() => loadAdmin(true)} disabled={syncing} aria-label="새로고침" title="새로고침"><Icon name="refresh" /></button>
               </>
             )}
             {!isAdmin && who?.name && <span className="small faint hide-sm">{who.name} 님</span>}
@@ -175,10 +179,7 @@ export default function App() {
             </div>
             <AdminHome sessions={sessions} assignments={assignments} setSessions={setSessions} setAssignments={setAssignments}
               onEdit={(s) => setView({ name: 'edit', session: s })} onNew={() => setView({ name: 'edit', session: newSession() })}
-              onResults={(s) => setView({ name: 'results', session: s })} />
-            <div className="btns show-sm-only" style={{ marginTop: 16 }}>
-              <button className="btn line block" onClick={() => loadAdmin(true)}>DB 동기화</button>
-            </div>
+              onResults={(s) => setView({ name: 'results', session: s })} onResetAll={resetAll} />
           </>
         )}
         {view.name === 'edit' && (

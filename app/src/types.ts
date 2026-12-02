@@ -5,6 +5,12 @@ export interface Question {
   type: QuestionType;
   text: string;
   options?: string[];
+  /** 구분(예: 방향성, 디레일러) */
+  area?: string;
+  /** 측정요소 */
+  factor?: string;
+  /** 해석 방향(정방향·부정 동기 등) */
+  direction?: string;
 }
 
 export interface SectionHeader {
@@ -60,6 +66,8 @@ export interface SurveyResult {
   relation?: string;
   employeeInfo?: Record<string, string>;
   answers: Record<string, string | number>;
+  /** 응답 시작(서약 완료) 시각 */
+  startedAt?: string;
 }
 
 /** 참여 현황 화면용(응답 내용 없이 제출 여부만) */

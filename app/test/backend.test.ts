@@ -77,14 +77,16 @@ sess.questions.forEach((q: any) => (full[q.id] = 4));
 const partial = { ...full }; delete partial.q44;
 ok(C({ action: 'submit', token: UT, sessionId: 'C27', answers: partial }).error?.includes('모든 문항에 응답'), '미응답 1개 → 제출 거부(3점 자동 채움 없음)');
 ok(C({ action: 'submit', token: UT, sessionId: 'C27', answers: { ...full, q1: 7 } }).error?.includes('점수 응답'), '범위 밖 점수 거부');
-ok(C({ action: 'submit', token: UT, sessionId: 'C27', answers: full }).ok, '전체 응답 제출');
+const st = new Date(Date.now() - 7 * 60000).toISOString();
+ok(C({ action: 'submit', token: UT, sessionId: 'C27', answers: full, startedAt: st }).ok, '전체 응답 제출(시작 시각 포함)');
+ok(C({ action: 'exportResults', token: AT, sessionId: 'C27' }).data[0].startedAt === st, '응답 시작 시각 저장');
 ok(C({ action: 'submit', token: UT, sessionId: 'C27', answers: full }).error?.includes('이미 제출'), '중복 제출 거부');
 
 const ls = C({ action: 'getSession', token: UT, sessionId: 'L27' }).data;
 const la: Record<string, string | number> = {};
 ls.questions.forEach((q: any) => (la[q.id] = q.type === 'text' ? '의견 '.repeat(200) : 5));
 ok(C({ action: 'submit', token: UT, sessionId: 'L27', targetEmpId: 'C999', relation: '구성원', answers: la }).error?.includes('대상자(배정)가 아닙니다'), '배정 안 된 피진단자 거부');
-ok(C({ action: 'submit', token: UT, sessionId: 'L27', targetEmpId: 'c003', relation: '구성원', answers: la }).ok, '다면 제출(구성원)');
+ok(C({ action: 'submit', token: UT, sessionId: 'L27', targetEmpId: 'c003', relation: '구성원', answers: la, startedAt: 'not-a-date' }).ok, '다면 제출(구성원)');
 const d2 = C({ action: 'dashboard', token: UT }).data;
 ok(d2.find((x: any) => x.session.id === 'C27').general.submitted, '일반 제출 표시');
 ok(d2.find((x: any) => x.session.id === 'L27').targets.filter((t: any) => t.submitted).length === 1, '다면 1/2 완료 표시');
@@ -92,6 +94,7 @@ ok(d2.find((x: any) => x.session.id === 'L27').targets.filter((t: any) => t.subm
 console.log('관리자 결과');
 const ex = C({ action: 'exportResults', token: AT, sessionId: 'L27' }).data;
 ok(ex.length === 1 && String(ex[0].answers.q29).length === 500, '서술형 500자 제한');
+ok(!ex[0].startedAt, '잘못된 시작 시각은 저장하지 않음');
 ok(!('생년월일' in ex[0].employeeInfo), '결과에 생년월일 미포함');
 const ce = C({ action: 'exportResults', token: AT, sessionId: 'C27' }).data[0];
 ok(!('피진단자 사번' in ce.employeeInfo) && ce.employeeInfo['진단 구분'] === '일반', '일반진단 결과에 피진단자 정보 없음');
@@ -110,6 +113,17 @@ ok(l3.ok && l3.data.status === 'needPassword', '초기화 후 생년월일로 �
 const re = C({ action: 'uploadAssignments', token: AT, sessionId: 'C27', rows: [{ ...person('D004', '차카타', '상상인', '880808'), '진단 구분': '일반' }] });
 ok(re.data.filter((r: any) => r.sessionId === 'C27').length === 1 && re.data.filter((r: any) => r.sessionId === 'L27').length === 2, '재업로드는 해당 세션만 교체');
 ok(C({ action: 'resetAll', token: AT, confirmText: '초기화' }).error?.includes('정확히'), '전체 초기화는 확인 문구 필요');
+
+console.log('열 추가 대응');
+{
+  const st2: Store = { sheets: [] };
+  const g2 = createGasRuntime(st2, () => {}).load(readFileSync(new URL('../../apps-script/Code.gs', import.meta.url), 'utf8'));
+  g2.setup();
+  const rs = st2.sheets.find((x) => x.name === 'results')!;
+  rs.rows[0] = rs.rows[0].slice(0, 10); // 예전 머리글(시작 시각 열 없음)
+  g2.setup();
+  ok(rs.rows[0][10] === 'startedAt', '기존 시트에 startedAt 머리글 자동 추가');
+}
 
 console.log(`\n${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

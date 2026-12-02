@@ -56,7 +56,7 @@ export const api = {
 
   dashboard: () => call<DashboardItem[]>({ action: 'dashboard', token: token() }),
   getSession: (sessionId: string) => call<SurveySession>({ action: 'getSession', token: token(), sessionId }),
-  submit: (p: { sessionId: string; targetEmpId?: string; relation?: string; answers: Record<string, string | number> }) =>
+  submit: (p: { sessionId: string; targetEmpId?: string; relation?: string; answers: Record<string, string | number>; startedAt?: string }) =>
     call<{ submitted: true }>({ action: 'submit', token: token(), ...p }),
 
   adminLoad: () => call<{ sessions: SurveySession[]; assignments: Assignment[] }>({ action: 'adminLoad', token: token() }),

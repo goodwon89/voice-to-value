@@ -25,7 +25,7 @@ const SHEETS = {
   sessions: ['id', 'title', 'description', 'guidanceText', 'type', 'surveyType', 'startDate', 'endDate', 'createdAt', 'questions', 'sectionHeaders'],
   assignments: ['sessionId', '사번', '이름', '그룹사명', '본부(실)', '팀', '직위', '직책', '입사일', '직군', '한국나이', '성별', '고용형태', '생년월일', '진단 구분', '피진단자와의 관계', '피진단자 성명', '피진단자 사번'],
   accounts: ['사번', 'salt', 'hash', 'updatedAt', 'failCount', 'lockedUntil'],
-  results: ['resultId', 'timestamp', 'sessionId', 'empId', 'name', 'targetEmpId', 'targetEmpName', 'relation', 'employeeInfo', 'answers'],
+  results: ['resultId', 'timestamp', 'sessionId', 'empId', 'name', 'targetEmpId', 'targetEmpName', 'relation', 'employeeInfo', 'answers', 'startedAt'],
   admins: ['adminId', 'salt', 'hash', 'failCount', 'lockedUntil'],
   log: ['timestamp', 'actor', 'action', 'detail'],
 };
@@ -43,6 +43,8 @@ function setup() {
     if (sh.getLastRow() === 0) {
       sh.getRange(1, 1, 1, SHEETS[name].length).setValues([SHEETS[name]]).setFontWeight('bold');
       sh.setFrozenRows(1);
+    } else {
+      ensureHeader_(name);
     }
     // 사번·생년월일이 숫자로 바뀌어 앞자리 0이 사라지지 않도록 전체를 텍스트 형식으로
     sh.getRange(1, 1, sh.getMaxRows(), SHEETS[name].length).setNumberFormat('@');
@@ -326,15 +328,21 @@ function submit_(user, req) {
   });
   info['진단 구분'] = isMulti ? '다면' : '일반';
 
+  // 응답 시작 시각(서약 완료 시점): 형식이 맞고 지금보다 이전일 때만 저장
+  let startedAt = '';
+  const st = new Date(str_(req.startedAt));
+  if (!isNaN(st.getTime()) && st.getTime() <= Date.now() + 60000 && Date.now() - st.getTime() < 7 * 86400000) startedAt = st.toISOString();
+
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    ensureHeader_('results');
     const exists = readColumn_('results', 'resultId').indexOf(resultId) >= 0;
     if (exists) throw userError_('이미 제출이 완료된 진단입니다.');
     sheet_('results').appendRow([
       resultId, now_(), s.id, user.empId, row['이름'] || user.name,
       targetEmpId, isMulti ? row['피진단자 성명'] : '', relation,
-      JSON.stringify(info), JSON.stringify(clean),
+      JSON.stringify(info), JSON.stringify(clean), startedAt,
     ]);
   } finally {
     lock.releaseLock();
@@ -348,7 +356,7 @@ function submit_(user, req) {
 
 function saveSession_(admin, session) {
   const id = str_(session && session.id);
-  if (!id) throw userError_('진단 고유 키를 입력해 주세요. (예: S2026A)');
+  if (!id) throw userError_('진단 키를 입력해 주세요. (예: C2027)');
   if (!str_(session.title)) throw userError_('진단 제목을 입력해 주세요.');
   const row = [
     session.id, str_(session.title), str_(session.description), str_(session.guidanceText), str_(session.type),
@@ -379,7 +387,7 @@ function deleteSession_(admin, sessionId) {
 
 /** 해당 세션의 기존 배정을 모두 지우고 새 명단으로 교체 */
 function uploadAssignments_(admin, sessionId, rows) {
-  if (!sessionId) throw userError_('업로드하기 전에 대상자를 참여시킬 진단 고유 키를 먼저 선택하거나 입력해 주세요.');
+  if (!sessionId) throw userError_('업로드하기 전에 진단 키를 먼저 선택하거나 입력해 주세요.');
   if (!rows || !rows.length) throw userError_('엑셀 파일 형식이 올바르지 않거나 유효한 데이터가 없습니다.');
   const cols = SHEETS.assignments;
   const values = rows.map(function (r) {
@@ -436,6 +444,7 @@ function resultsFor_(sessionId) {
         timestamp: r.timestamp, sessionId: r.sessionId, empId: r.empId, name: r.name,
         targetEmpId: r.targetEmpId || undefined, targetEmpName: r.targetEmpName || undefined, relation: r.relation || undefined,
         employeeInfo: parse_(r.employeeInfo, {}), answers: parse_(r.answers, {}),
+        startedAt: r.startedAt || undefined,
       };
     });
 }
@@ -539,6 +548,16 @@ function clearFail_(name, idx) {
   const sh = sheet_(name);
   sh.getRange(idx + 2, cols.indexOf('failCount') + 1).setValue('0');
   sh.getRange(idx + 2, cols.indexOf('lockedUntil') + 1).setValue('');
+}
+
+/** 열이 추가된 경우(예: results.startedAt) 기존 시트의 머리글을 보충 */
+function ensureHeader_(name) {
+  const sh = sheet_(name);
+  const want = SHEETS[name];
+  const have = sh.getRange(1, 1, 1, want.length).getValues()[0];
+  for (let i = 0; i < want.length; i++) {
+    if (String(have[i] || '') === '') sh.getRange(1, i + 1).setValue(want[i]);
+  }
 }
 
 function sheet_(name) {
