@@ -3,6 +3,7 @@ import { api, ApiError } from '../api';
 import { SCORE_LABEL_MAP, type SectionHeader, type SurveySession } from '../types';
 import { Icon, Paragraphs, useUI } from '../ui';
 import type { StartTarget } from './Dashboard';
+import { personalize } from '../personalize';
 
 interface Props {
   sessionId: string;
@@ -183,7 +184,7 @@ export default function Survey({ sessionId, target, me, onBack, onDone, onAuthLo
                   <section className={`q ${isMissing ? 'missing' : ''}`} ref={(el) => { qRefs.current[q.id] = el; }} aria-labelledby={`qt-${q.id}`}>
                     <div className="q-head">
                       <span className="q-num">{String(idx + 1).padStart(2, '0')}</span>
-                      <p className="q-text" id={`qt-${q.id}`}>{q.text}</p>
+                      <p className="q-text" id={`qt-${q.id}`}>{personalize(q.text, multi ? target : null)}</p>
                     </div>
 
                     {q.type === 'score' && (

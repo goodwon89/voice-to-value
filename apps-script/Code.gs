@@ -49,26 +49,44 @@ function setup() {
   });
   const def = ss.getSheetByName('Sheet1') || ss.getSheetByName('시트1');
   if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
-  Logger.log('시트 준비 완료. 이어서 setAdminPassword()를 실행해 관리자 비밀번호를 정해 주세요.');
+  Logger.log('시트 준비 완료. 스프레드시트 메뉴 [진단 플랫폼 → 관리자 비밀번호 설정]에서 관리자 비밀번호를 정해 주세요.');
+}
+
+/** 스프레드시트 상단에 '진단 플랫폼' 메뉴를 만듭니다. */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('진단 플랫폼')
+    .addItem('관리자 비밀번호 설정', 'promptAdminPassword')
+    .addItem('시트 초기 설정(setup)', 'setup')
+    .addToUi();
 }
 
 /**
- * 관리자 비밀번호 지정. 아래 두 값을 바꾼 뒤 실행하고, 실행 후에는 값을 지워 두세요.
- * (코드에 비밀번호를 남기지 않기 위해 실행 후 ''로 되돌리는 것을 권장)
+ * 관리자 비밀번호 설정 — 스프레드시트 메뉴 [진단 플랫폼 → 관리자 비밀번호 설정]에서 실행.
+ * 입력한 비밀번호는 해시로만 저장되고 코드·시트 어디에도 평문으로 남지 않습니다.
  */
-function setAdminPassword() {
-  const ADMIN_ID = 'ssiadmin';
-  const NEW_PASSWORD = ''; // ← 여기에 12자 이상 입력 → 실행 → 다시 비우기
-  if (!NEW_PASSWORD || NEW_PASSWORD.length < 12) throw new Error('관리자 비밀번호는 12자 이상으로 입력해 주세요.');
+function promptAdminPassword() {
+  const ui = SpreadsheetApp.getUi();
+  const idRes = ui.prompt('관리자 비밀번호 설정', '관리자 ID를 입력해 주세요. (ssiadmin 또는 hr_master)', ui.ButtonSet.OK_CANCEL);
+  if (idRes.getSelectedButton() !== ui.Button.OK) return;
+  const adminId = str_(idRes.getResponseText()).toLowerCase();
+  if (['ssiadmin', 'hr_master'].indexOf(adminId) < 0) { ui.alert('관리자 ID는 ssiadmin 또는 hr_master만 쓸 수 있습니다.'); return; }
+  const pwRes = ui.prompt('관리자 비밀번호 설정', '[' + adminId + '] 새 비밀번호를 입력해 주세요. (12자 이상)', ui.ButtonSet.OK_CANCEL);
+  if (pwRes.getSelectedButton() !== ui.Button.OK) return;
+  const pw = pwRes.getResponseText();
+  if (!pw || pw.length < 12) { ui.alert('관리자 비밀번호는 12자 이상으로 정해 주세요. 다시 실행해 주세요.'); return; }
+  saveAdmin_(adminId, pw);
+  ui.alert('[' + adminId + '] 관리자 비밀번호를 저장했습니다.');
+}
+
+function saveAdmin_(adminId, password) {
   const salt = Utilities.getUuid();
-  const hash = hashSecret_(NEW_PASSWORD, salt);
+  const row = [adminId, salt, hashSecret_(password, salt), '0', ''];
   const sh = sheet_('admins');
-  const rows = readAll_('admins');
-  const idx = rows.findIndex(function (r) { return r.adminId === ADMIN_ID; });
-  const row = [ADMIN_ID, salt, hash, '0', ''];
+  const idx = readAll_('admins').findIndex(function (r) { return r.adminId === adminId; });
   if (idx >= 0) sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
-  Logger.log('관리자 [' + ADMIN_ID + '] 비밀번호를 저장했습니다.');
+  log_(adminId, 'setAdminPassword', '');
 }
 
 /* =========================================================
