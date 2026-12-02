@@ -127,3 +127,7 @@
 @media (max-width:640px){.show-sm-only{display:block}}
 /* 메뉴가 한 항목뿐이라 휴대폰에서는 머리글을 한 줄로 유지 → 진행률 띠와 겹치지 않음 */
 @media (max-width:640px){.hdr .nav{display:none}.hdr-in{flex-wrap:nowrap;min-height:60px}.side-progress{top:calc(60px + env(safe-area-inset-top,0px))}}
+/* 로그인 왼쪽 면은 테마와 무관하게 먹색 고정 (다크 모드에서 밝게 뒤집히지 않도록) */
+.auth-side{background:#1C1917;color:#FAFAF9}
+.auth-side .brand-big,.auth-side .display{color:#FAFAF9}
+.auth-side .lead,.auth-side .brand-big i,.auth-side .label{color:#2CC4C4}
