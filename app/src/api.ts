@@ -70,5 +70,6 @@ export const api = {
   deleteResult: (p: { sessionId: string; empId: string; targetEmpId?: string; relation?: string }) =>
     call<SubmissionKey[]>({ action: 'deleteResult', token: token(), ...p }),
   resetPassword: (empId: string) => call<boolean>({ action: 'resetPassword', token: token(), empId }),
+  importResults: (sessionId: string, results: SurveyResult[]) => call<{ added: number; skipped: number }>({ action: 'importResults', token: token(), sessionId, results }),
   resetAll: (confirmText: string) => call<boolean>({ action: 'resetAll', token: token(), confirmText }),
 };

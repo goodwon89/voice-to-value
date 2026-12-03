@@ -6,3 +6,5 @@ qa/*.png
 !.env.example
 .DS_Store
 !app/.env.production
+qa/shots3/
+docs/

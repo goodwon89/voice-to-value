@@ -61,7 +61,18 @@ cd app
 npm install
 npm run dev            # 미리보기 모드
 npm run test:backend   # Code.gs 시나리오 검사
+npm run test:analysis  # 분석 통계·산식 검사(scipy 기준값)
+npx tsx scripts/gate26.ts <'26 결과 엑셀들>   # '26 보고서 값 재현 확인
 ```
+
+## 진단 분석(관리자 · 진단 분석 탭)
+
+조직문화·리더십 세션을 고르면 '26 그룹 진단 보고서와 같은 산식으로 브라우저 안에서 계산하고, 대외비 엑셀(12개 시트)로 내려받습니다. 산식·규칙은 `app/src/analysis.ts` 위쪽 `ANALYSIS_RULES`에 모여 있습니다.
+
+- 그룹 핵심지표, 회사별, 가설 ①~④, 핵심 문항, 예외 팀·리더, 자기인식, 조직별, 리더별, 인구통계, 전년 대비, 데이터 점검
+- 리더 순위·백분위는 구성원 응답 3명 이상일 때만 표기. 그 밖의 집계는 인원과 관계없이 계산
+- 가설 ②③의 조직문화·총동기지수 = 그 리더를 평가한 구성원들이 조직문화 진단에서 응답한 값('26 보고서 재현 기준)
+- '지난 진단 결과 가져오기': 예전 플랫폼 결과 엑셀을 그대로 올려 지난 진단 세션으로 저장. '26 엠아이텍·바스노바(핵심가치 13문항)는 핵심가치만 비우고 나머지 문항을 옮김
 
 ## 폴더 구조
 
@@ -70,7 +81,8 @@ apps-script/Code.gs      Apps Script 백엔드 (운영·미리보기 공용)
 app/src/seed.ts          2027 통일 문항·소배너·안내문
 app/src/mock/            미리보기용 Apps Script 흉내(메모리 시트)
 app/src/views/           로그인 · 내 진단 · 진단 · 관리자 화면
-app/test/                백엔드 시나리오 검사
+app/src/analysis.ts      진단 분석 산식(순수 함수) · stats.ts 통계 · legacy.ts '26 변환
+app/test/                백엔드·분석 검사
 qa/flow.py               화면 흐름 점검(Playwright)
 ```
 

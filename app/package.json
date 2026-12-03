@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test:backend": "tsx test/backend.test.ts"
+    "test:backend": "tsx test/backend.test.ts",
+    "test:analysis": "tsx test/analysis.test.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

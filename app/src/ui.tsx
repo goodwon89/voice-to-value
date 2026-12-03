@@ -22,6 +22,7 @@ const P: Record<string, ReactNode> = {
   file: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></>,
   key: <><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M17 6l3 3M15 8l2 2" /></>,
   x: <path d="M18 6 6 18M6 6l12 12" />,
+  chart: <><path d="M4 4v16h16" /><path d="M8 16v-4M12 16V8M16 16v-6" /></>,
 };
 export function Icon({ name, className = 'icon' }: { name: keyof typeof P | string; className?: string }) {
   return (

@@ -14,9 +14,10 @@ interface Props {
   onNew: () => void;
   onResults: (s: SurveySession) => void;
   onResetAll: () => void;
+  onAnalysis: () => void;
 }
 
-export default function AdminHome({ sessions, assignments, setSessions, setAssignments, onEdit, onNew, onResults, onResetAll }: Props) {
+export default function AdminHome({ sessions, assignments, setSessions, setAssignments, onEdit, onNew, onResults, onResetAll, onAnalysis }: Props) {
   const ui = useUI();
   const [uploadSessionId, setUploadSessionId] = useState('');
   const [manual, setManual] = useState(false);
@@ -86,7 +87,10 @@ export default function AdminHome({ sessions, assignments, setSessions, setAssig
       <section className="card admin-section">
         <div className="row between">
           <h2>진단 세션 관리</h2>
-          <button className="btn sm" onClick={onNew}>+ 신규 진단 생성</button>
+          <div className="btns">
+            <button className="btn sm line" onClick={onAnalysis}><Icon name="chart" className="icon sm" />진단 분석</button>
+            <button className="btn sm" onClick={onNew}>+ 신규 진단 생성</button>
+          </div>
         </div>
         <div className="list">
           {sessions.map((s) => (

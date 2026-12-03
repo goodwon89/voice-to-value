@@ -16,6 +16,7 @@
  */
 
 const TZ = 'Asia/Seoul';
+const RELATIONS_ = ['본인', '상사', '동료', '구성원'];
 const TOKEN_TTL = 21600; // 6시간(CacheService 최대치)
 const HASH_ROUNDS = 300;
 const MAX_FAIL = 5;
@@ -140,6 +141,7 @@ const ROUTES = {
   deleteResult: function (req) { return deleteResult_(auth_(req, 'admin'), req); },
   resetPassword: function (req) { return resetPassword_(auth_(req, 'admin'), req.empId); },
   resetAll: function (req) { return resetAll_(auth_(req, 'admin'), req.confirmText); },
+  importResults: function (req) { return importResults_(auth_(req, 'admin'), req.sessionId, req.results); },
 };
 
 /* =========================================================
@@ -447,6 +449,64 @@ function resultsFor_(sessionId) {
         startedAt: r.startedAt || undefined,
       };
     });
+}
+
+/**
+ * 지난 진단 결과 가져오기('26 예전 플랫폼 등). 화면에서 변환한 응답을 한 번에 최대 500건씩 받는다.
+ * 같은 응답(세션·사번·피진단자·관계)이 이미 있으면 건너뛴다. 문항 값은 세션 문항 기준으로 다시 검사한다.
+ */
+function importResults_(admin, sessionId, results) {
+  const s = findSession_(sessionId);
+  if (!s) throw userError_('가져올 진단 세션을 먼저 만들어 주세요.');
+  if (!Array.isArray(results) || !results.length) throw userError_('가져올 응답이 없습니다.');
+  if (results.length > 500) throw userError_('한 번에 500건까지 가져올 수 있습니다.');
+  const isMulti = s.surveyType === '다면';
+  const infoKeys = SHEETS.assignments.filter(function (k) { return ['sessionId', '생년월일', '피진단자와의 관계', '피진단자 성명', '피진단자 사번'].indexOf(k) < 0; });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let added = 0, skipped = 0;
+  try {
+    ensureHeader_('results');
+    const seen = {};
+    readColumn_('results', 'resultId').forEach(function (id) { seen[id] = true; });
+    const rows = [];
+    results.forEach(function (r) {
+      const empId = normId_(r && r.empId);
+      const target = normId_(r && r.targetEmpId);
+      const relation = str_(r && r.relation);
+      if (!empId || (isMulti && (!target || RELATIONS_.indexOf(relation) < 0))) { skipped++; return; }
+      const resultId = isMulti ? [s.id, empId, target, relation].join('_') : [s.id, empId].join('_');
+      if (seen[resultId]) { skipped++; return; }
+      seen[resultId] = true;
+      const clean = {};
+      const ans = (r && r.answers) || {};
+      s.questions.forEach(function (q) {
+        const v = ans[q.id];
+        if (v === undefined || v === null || String(v).trim() === '') return;
+        if (q.type === 'score') { const n = Number(v); if (n >= 1 && n <= 6 && Math.floor(n) === n) clean[q.id] = n; }
+        else clean[q.id] = String(v).slice(0, 500);
+      });
+      const info = {};
+      const src = (r && r.employeeInfo) || {};
+      infoKeys.forEach(function (k) { if (str_(src[k])) info[k] = str_(src[k]); });
+      info['진단 구분'] = isMulti ? '다면' : '일반';
+      const ts = new Date(str_(r && r.timestamp));
+      rows.push([
+        resultId, isNaN(ts.getTime()) ? now_() : ts.toISOString(), s.id, empId, str_(r && r.name),
+        isMulti ? target : '', isMulti ? str_(r && r.targetEmpName) : '', isMulti ? relation : '',
+        JSON.stringify(info), JSON.stringify(clean), '',
+      ]);
+    });
+    if (rows.length) {
+      const sh = sheet_('results');
+      sh.getRange(sh.getLastRow() + 1, 1, rows.length, SHEETS.results.length).setNumberFormat('@').setValues(rows);
+    }
+    added = rows.length;
+  } finally {
+    lock.releaseLock();
+  }
+  log_(admin.adminId, 'importResults', sessionId + ' / ' + added + '건 추가, ' + skipped + '건 건너뜀');
+  return { added: added, skipped: skipped };
 }
 
 function deleteResult_(admin, req) {

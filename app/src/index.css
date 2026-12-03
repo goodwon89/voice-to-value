@@ -131,3 +131,16 @@
 .auth-side{background:#1C1917;color:#FAFAF9}
 .auth-side .brand-big,.auth-side .display{color:#FAFAF9}
 .auth-side .lead,.auth-side .brand-big i,.auth-side .label{color:#2CC4C4}
+
+/* 진단 분석 */
+.an-import>summary{cursor:pointer;list-style:none}
+.an-import>summary::-webkit-details-marker{display:none}
+.an-import>summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--text-3);border-bottom:2px solid var(--text-3);transform:rotate(45deg);margin-left:8px}
+.an-import[open]>summary::after{transform:rotate(-135deg)}
+.admin-section .tbl-wrap td .tiny{font-weight:500}
+.admin-section .tbl-wrap thead th{position:sticky;top:0;z-index:1}
+@media (max-width:640px){.an-pick{grid-template-columns:1fr}}
+.admin-section td.mono{white-space:nowrap}
+.an-dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.an-dates input{min-width:0}
+.an-dates input{padding:10px 8px;font-size:14px}

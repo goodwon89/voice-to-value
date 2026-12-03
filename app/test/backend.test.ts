@@ -103,6 +103,29 @@ ok(sub.length === 1 && !('answers' in sub[0]), '참여 현황은 제출 여부�
 ok(C({ action: 'deleteResult', token: AT, sessionId: 'C27', empId: 'A001' }).ok, '응답 삭제');
 ok(C({ action: 'submit', token: UT, sessionId: 'C27', answers: full }).ok, '삭제 후 재응답 가능');
 
+console.log('지난 진단 가져오기');
+{
+  const imp = (sessionId: string, results: unknown[], token = AT) => C({ action: 'importResults', token, sessionId, results });
+  ok(!imp('NONE', [{ empId: 'x' }]).ok, '세션이 없으면 거부');
+  ok(!C({ action: 'importResults', token: 'bad', sessionId: 'OLD', results: [] }).ok, '관리자 토큰 필요');
+  const r1 = imp('OLD', [
+    { empId: 'h001', name: '가', timestamp: '2026-07-01T11:17:31.000Z', employeeInfo: { 그룹사명: '상상인', 팀: '인사팀', 생년월일: '900101', 직책: '팀원' }, answers: { q1: 5, q2: 9, q3: '', q39: 4 } },
+    { empId: 'H001', answers: { q1: 3 } },
+    { empId: '', answers: { q1: 3 } },
+  ]);
+  ok(r1.ok && r1.data.added === 1 && r1.data.skipped === 2, '추가 1건, 중복·빈 사번 건너뜀', r1);
+  const ex = C({ action: 'exportResults', token: AT, sessionId: 'OLD' }).data.find((x: any) => x.empId === 'H001');
+  ok(ex && ex.answers.q1 === 5 && ex.answers.q2 === undefined && ex.answers.q39 === 4, '문항 값 재검사(범위 밖·빈 값 제외)', ex);
+  ok(ex.employeeInfo['그룹사명'] === '상상인' && ex.employeeInfo['생년월일'] === undefined && ex.timestamp === '2026-07-01T11:17:31.000Z', '소속 보존·생년월일 제외·제출 시각 유지');
+  ok(imp('OLD', [{ empId: 'h001', answers: { q1: 1 } }]).data.added === 0, '다시 가져와도 중복 추가 안 됨');
+  const rm = imp('L27', [
+    { empId: 'p1', targetEmpId: 't1', relation: '구성원', answers: { q1: 4, q29: '좋음' } },
+    { empId: 'p1', targetEmpId: 't1', relation: '팀장', answers: { q1: 4 } },
+  ]);
+  ok(rm.data.added === 1 && rm.data.skipped === 1, '다면: 관계 값 검사');
+  ok(!imp('OLD', new Array(501).fill({ empId: 'z' })).ok, '한 번에 500건 제한');
+}
+
 console.log('잠금 · 초기화');
 for (let i = 0; i < 5; i++) C({ action: 'login', company: '상상인', empId: 'A001', secret: 'Wrong0000' });
 ok(C({ action: 'login', company: '상상인', empId: 'A001', secret: 'Hello2027' }).error?.includes('로그인이 제한'), '5회 실패 → 잠금');

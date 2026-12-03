@@ -1,14 +1,17 @@
 import * as XLSX from 'xlsx';
 import type { Assignment, Question, SurveyResult, SurveySession } from './types';
+import { TOMO_WEIGHTS } from './analysis';
 
-const stamp = () => {
+export { TOMO_WEIGHTS };
+
+export const stamp = () => {
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
     .formatToParts(new Date())
     .reduce<Record<string, string>>((a, x) => ((a[x.type] = x.value), a), {});
   return `${p.year}${p.month}${p.day}_${p.hour}${p.minute}${p.second}`;
 };
 
-function textify(ws: XLSX.WorkSheet, rows: Record<string, unknown>[], textCols: string[]) {
+export function textify(ws: XLSX.WorkSheet, rows: Record<string, unknown>[], textCols: string[]) {
   // 사번·생년월일 등은 텍스트로 (앞자리 0 보존)
   if (rows.length && textCols.length) {
     const head = Object.keys(rows[0]);
@@ -216,8 +219,7 @@ export async function parseQuestions(file: File): Promise<Question[]> {
 /* ---------- 결과 · 미참여자 ---------- */
 const BASE_INFO = ['그룹사명', '본부(실)', '팀', '직위', '직책', '성별', '고용형태', '한국나이', '직군', '입사일'];
 
-// 총동기지수(ToMo) 가중치 — Doshi & McGregor, Primed to Perform(2015). '26 보고서 산식과 같은지 확인 후 사용
-export const TOMO_WEIGHTS: Record<string, number> = { 즐거움: 10, 의미: 5, 성장: 1.66, '정서적 압박': -1.66, '경제적 압박': -5, 타성: -10 };
+// 총동기지수(ToMo) 가중치는 analysis.ts 한 곳에서 관리('26 보고서와 같은 산식, 2026-12-03 확인)
 /** 품질 표시 기준 */
 export const QUALITY_RULE = { secPerItem: 2, sameRatio: 0.9 } as const;
 
@@ -278,7 +280,7 @@ export function exportResults(session: SurveySession, results: SurveyResult[]) {
   const notes = [
     { 항목: '진단', 내용: `${session.title} (${session.id}) · ${session.startDate} ~ ${session.endDate}` },
     { 항목: '척도', 내용: '1 전혀 그렇지 않다 · 2 그렇지 않다 · 3 다소 그렇지 않다 · 4 다소 그렇다 · 5 그렇다 · 6 매우 그렇다' },
-    ...(hasTomo ? [{ 항목: '총동기지수(ToMo)', 내용: '즐거움×10 + 의미×5 + 성장×1.66 − 정서적 압박×1.66 − 경제적 압박×5 − 타성×10 (원점수, 6점 척도). 출처: Doshi & McGregor, Primed to Perform(2015). 2026 보고서 산식과 같은지 확인 후 사용' }] : []),
+    ...(hasTomo ? [{ 항목: '총동기지수(ToMo)', 내용: '즐거움×10 + 의미×5 + 성장×1.66 − 정서적 압박×1.66 − 경제적 압박×5 − 타성×10 (원점수, 6점 척도). 출처: Doshi & McGregor, Primed to Perform(2015). 2026 보고서와 같은 산식' }] : []),
     { 항목: '소요(분)', 내용: '서약을 마치고 문항을 보기 시작한 시각부터 제출까지. 중간에 나갔다 다시 들어온 경우 그 시간도 포함' },
     { 항목: '품질 확인 · 빠른 응답', 내용: `전체 문항 기준 문항당 ${QUALITY_RULE.secPerItem}초 미만` },
     { 항목: '품질 확인 · 일자형', 내용: `점수 문항 중 같은 점수가 ${QUALITY_RULE.sameRatio * 100}% 이상` },

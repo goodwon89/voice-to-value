@@ -9,6 +9,7 @@ import Survey from './views/Survey';
 const AdminHome = lazy(() => import('./views/admin/AdminHome'));
 const SessionEdit = lazy(() => import('./views/admin/SessionEdit'));
 const SessionResults = lazy(() => import('./views/admin/SessionResults'));
+const Analysis = lazy(() => import('./views/admin/Analysis'));
 
 type View =
   | { name: 'login' }
@@ -17,7 +18,8 @@ type View =
   | { name: 'success' }
   | { name: 'admin' }
   | { name: 'edit'; session: SurveySession }
-  | { name: 'results'; session: SurveySession };
+  | { name: 'results'; session: SurveySession }
+  | { name: 'analysis' };
 
 const THEME_KEY = 'v2v-theme';
 
@@ -44,7 +46,7 @@ function ThemeButton() {
 }
 
 const SCREEN_TITLES: Record<View['name'], string> = {
-  login: '로그인', dashboard: '내 진단', survey: '진단 참여', success: '제출 완료', admin: '관리자', edit: '진단 상세 설정', results: '참여 현황',
+  login: '로그인', dashboard: '내 진단', survey: '진단 참여', success: '제출 완료', admin: '관리자', edit: '진단 상세 설정', results: '참여 현황', analysis: '진단 분석',
 };
 
 export default function App() {
@@ -130,7 +132,10 @@ export default function App() {
           </a>
           <nav className="nav" aria-label="주 메뉴">
             {isAdmin ? (
-              <a href="#" aria-current={adminViews.includes(view.name) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setView({ name: 'admin' }); }}>진단 관리</a>
+              <>
+                <a href="#" aria-current={adminViews.includes(view.name) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setView({ name: 'admin' }); }}>진단 관리</a>
+                <a href="#" aria-current={view.name === 'analysis' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setView({ name: 'analysis' }); }}>진단 분석</a>
+              </>
             ) : (
               <a href="#" aria-current={view.name === 'dashboard' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); if (view.name !== 'survey') setView({ name: 'dashboard' }); }}>내 진단</a>
             )}
@@ -179,7 +184,7 @@ export default function App() {
             </div>
             <AdminHome sessions={sessions} assignments={assignments} setSessions={setSessions} setAssignments={setAssignments}
               onEdit={(s) => setView({ name: 'edit', session: s })} onNew={() => setView({ name: 'edit', session: newSession() })}
-              onResults={(s) => setView({ name: 'results', session: s })} onResetAll={resetAll} />
+              onResults={(s) => setView({ name: 'results', session: s })} onResetAll={resetAll} onAnalysis={() => setView({ name: 'analysis' })} />
           </>
         )}
         {view.name === 'edit' && (
@@ -188,6 +193,15 @@ export default function App() {
         )}
         {view.name === 'results' && (
           <SessionResults session={view.session} assignments={assignments} setAssignments={setAssignments} onBack={() => setView({ name: 'admin' })} />
+        )}
+        {view.name === 'analysis' && (
+          <>
+            <div className="page-head">
+              <span className="label">관리자 · 대외비</span>
+              <h1>진단 분석</h1>
+            </div>
+            <Analysis sessions={sessions} assignments={assignments} setSessions={setSessions} />
+          </>
         )}
         </Suspense>
       </main>

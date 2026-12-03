@@ -2,8 +2,9 @@
 import code from '../../../apps-script/Code.gs?raw';
 import { createGasRuntime, type Store } from './gasShim';
 import { PRESETS } from '../seed';
+import { analysisDemoRows, DEMO_SESSIONS } from './analysisDemo';
 
-const KEY = 'v2v-preview-store-v1';
+const KEY = 'v2v-preview-store-v2';
 export const PREVIEW_ADMIN_PASSWORD = 'preview2027';
 
 function kstDate(offsetDays: number) {
@@ -62,6 +63,14 @@ function seed() {
   const sh = gas.sheet_('assignments');
   general.forEach((r) => sh.appendRow(cols.map((c) => (c === 'sessionId' ? 'C2027' : (r as Record<string, string>)[c] ?? ''))));
   multi.forEach((r) => sh.appendRow(cols.map((c) => (c === 'sessionId' ? 'L2027' : (r as Record<string, string>)[c] ?? ''))));
+
+  // 진단 분석 예시(지난 진단, 가상 회사·인물)
+  for (const d of DEMO_SESSIONS) {
+    const p = PRESETS[d.preset];
+    gas.sheet_('sessions').appendRow([d.id, d.title, p.description, p.guidanceText, p.type, p.surveyType, d.start, d.end, new Date().toISOString(), JSON.stringify(p.questions), JSON.stringify(p.sectionHeaders)]);
+  }
+  const rs = gas.sheet_('results');
+  [...analysisDemoRows(2026, 'C2026D', 'L2026D', 0.1), ...analysisDemoRows(2025, 'C2025D', 'L2025D')].forEach((r) => rs.appendRow(r));
   save();
 }
 
