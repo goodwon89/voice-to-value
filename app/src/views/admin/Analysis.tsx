@@ -301,6 +301,21 @@ function Positioning({ r }: { r: AnalysisResult }) {
   const ticks = (a: number, b: number) => { const st = (b - a) / 4; return [0, 1, 2, 3, 4].map((i) => Math.round((a + st * i) * 100) / 100); };
   const gx = r.group.culture?.total, gy = r.group.leader?.others;
   const hp = pts.find((p) => p.co === hover);
+  // 이름표 겹침 피하기: 오른쪽 위 → 오른쪽 아래 → 왼쪽 위 → 왼쪽 아래 순으로 빈 자리
+  const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  const labels = new Map<string, { x: number; y: number; anchor: 'start' | 'end' }>();
+  for (const p of [...pts].sort((a, b) => a.total - b.total)) {
+    const cx = X(p.total), cy = Y(p.leadership), w = p.co.length * 12.5, h = 14;
+    const opts = [
+      { x: cx + 9, y: cy - 8, anchor: 'start' as const, box: [cx + 9, cy - 8 - h + 3, cx + 9 + w, cy - 5] },
+      { x: cx + 9, y: cy + 17, anchor: 'start' as const, box: [cx + 9, cy + 17 - h + 3, cx + 9 + w, cy + 20] },
+      { x: cx - 9, y: cy - 8, anchor: 'end' as const, box: [cx - 9 - w, cy - 8 - h + 3, cx - 9, cy - 5] },
+      { x: cx - 9, y: cy + 17, anchor: 'end' as const, box: [cx - 9 - w, cy + 17 - h + 3, cx - 9, cy + 20] },
+    ];
+    const free = opts.find((o) => o.box[2] <= W && o.box[0] >= 0 && !placed.some((q) => !(o.box[2] < q.x0 || o.box[0] > q.x1 || o.box[3] < q.y0 || o.box[1] > q.y1))) || opts[0];
+    placed.push({ x0: free.box[0], y0: free.box[1], x1: free.box[2], y1: free.box[3] });
+    labels.set(p.co, { x: free.x, y: free.y, anchor: free.anchor });
+  }
   return (
     <div className="stack s8">
       <b>회사 포지셔닝 — 조직문화 × 리더십</b>
@@ -316,7 +331,7 @@ function Positioning({ r }: { r: AnalysisResult }) {
             <g key={p.co} onMouseEnter={() => setHover(p.co)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(p.co)} onBlur={() => setHover(null)} tabIndex={0}>
               <circle cx={X(p.total)} cy={Y(p.leadership)} r={16} fill="transparent" />
               <circle cx={X(p.total)} cy={Y(p.leadership)} r={hover === p.co ? 7 : 5.5} className="dot" />
-              <text x={X(p.total) + 9} y={Y(p.leadership) - 8} className="lbl">{p.co}</text>
+              <text x={labels.get(p.co)!.x} y={labels.get(p.co)!.y} textAnchor={labels.get(p.co)!.anchor} className="lbl">{p.co}</text>
             </g>
           ))}
         </svg>
