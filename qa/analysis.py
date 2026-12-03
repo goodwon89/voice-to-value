@@ -21,10 +21,10 @@ with sync_playwright() as p:
     pg.click("button:has-text('분석 실행')"); pg.wait_for_selector("[role=tab]:has-text('요약')", timeout=20000)
     ok(pg.locator(".kpi-v").first.inner_text() not in ("-", ""), "요약 KPI 표시: " + pg.locator(".kpi-v").first.inner_text())
     pg.screenshot(path=f"{S}/01-summary.png", full_page=True)
-    tabs = ["회사별", "가설 검증", "핵심 문항", "예외·자기인식", "조직별", "리더별", "인구통계", "전년 대비", "데이터 점검"]
+    tabs = ["회사별", "가설 검증", "핵심 문항", "예외·자기인식", "조직별", "리더별", "서술형", "인구통계", "전년 대비", "데이터 점검"]
     for i, t in enumerate(tabs):
         pg.click(f"[role=tab]:has-text('{t}')"); pg.wait_for_timeout(150)
-        rows = pg.locator("table tbody tr").count()
+        rows = pg.locator("table tbody tr").count() + pg.locator(".an-text-card").count()
         ok(rows > 0, f"{t} 탭 표 {rows}행")
         pg.screenshot(path=f"{S}/{i+2:02d}-{t.replace('·','_')}.png", full_page=True)
     pg.click("[role=tab]:has-text('가설 검증')")
@@ -35,7 +35,7 @@ with sync_playwright() as p:
     path = f"{S}/analysis.xlsx"; d.value.save_as(path)
     wb = openpyxl.load_workbook(path)
     ok("대외비" in d.value.suggested_filename, "파일명 대외비: " + d.value.suggested_filename)
-    ok(wb.sheetnames == ['그룹요약','회사별','가설검증','핵심문항','예외','자기인식','조직별','리더별','인구통계','전년대비','데이터점검','기록'], "엑셀 시트 " + ",".join(wb.sheetnames))
+    ok(wb.sheetnames == ['그룹요약','회사별','가설검증','핵심문항','예외','자기인식','조직별','리더별','서술형','인구통계','전년대비','데이터점검','기록'], "엑셀 시트 " + ",".join(wb.sheetnames))
     ws = wb['리더별']; head = [c.value for c in ws[1]]; ci = head.index('사번')
     ok(ws.cell(2, ci+1).data_type == 's', "사번 텍스트")
     # 지난 진단 가져오기 — 실제 '26 파일(이 브라우저 안에서만)

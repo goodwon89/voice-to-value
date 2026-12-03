@@ -29,6 +29,7 @@ const SHEETS = {
   results: ['resultId', 'timestamp', 'sessionId', 'empId', 'name', 'targetEmpId', 'targetEmpName', 'relation', 'employeeInfo', 'answers', 'startedAt'],
   admins: ['adminId', 'salt', 'hash', 'failCount', 'lockedUntil'],
   log: ['timestamp', 'actor', 'action', 'detail'],
+  snapshots: ['id', 'createdAt', 'adminId', 'label', 'part', 'data'],
 };
 
 /* =========================================================
@@ -141,6 +142,10 @@ const ROUTES = {
   deleteResult: function (req) { return deleteResult_(auth_(req, 'admin'), req); },
   resetPassword: function (req) { return resetPassword_(auth_(req, 'admin'), req.empId); },
   resetAll: function (req) { return resetAll_(auth_(req, 'admin'), req.confirmText); },
+  saveSnapshot: function (req) { return saveSnapshot_(auth_(req, 'admin'), req.label, req.parts); },
+  listSnapshots: function (req) { auth_(req, 'admin'); return listSnapshots_(); },
+  getSnapshot: function (req) { const a = auth_(req, 'admin'); log_(a.adminId, 'getSnapshot', req.id); return getSnapshot_(req.id); },
+  deleteSnapshot: function (req) { return deleteSnapshot_(auth_(req, 'admin'), req.id); },
   importResults: function (req) { return importResults_(auth_(req, 'admin'), req.sessionId, req.results); },
 };
 
@@ -509,6 +514,63 @@ function importResults_(admin, sessionId, results) {
   return { added: added, skipped: skipped };
 }
 
+/* ---------- 분석 스냅샷: 분석 결과(JSON)를 조각으로 나눠 저장, 보고 시점 값 고정 ---------- */
+function snapSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('snapshots');
+  if (!sh) {
+    sh = ss.insertSheet('snapshots');
+    sh.getRange(1, 1, 1, SHEETS.snapshots.length).setValues([SHEETS.snapshots]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function saveSnapshot_(admin, label, parts) {
+  if (!str_(label)) throw userError_('스냅샷 이름을 입력해 주세요.');
+  if (!Array.isArray(parts) || !parts.length || parts.length > 80) throw userError_('스냅샷 크기가 올바르지 않습니다.');
+  parts.forEach(function (x) { if (typeof x !== 'string' || x.length > 45000) throw userError_('스냅샷 조각 크기가 올바르지 않습니다.'); });
+  const id = 'SNAP' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss');
+  const at = now_();
+  const rows = parts.map(function (x, i) { return [id, at, admin.adminId, str_(label).slice(0, 100), i, x]; });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = snapSheet_();
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, SHEETS.snapshots.length).setNumberFormat('@').setValues(rows);
+  } finally {
+    lock.releaseLock();
+  }
+  log_(admin.adminId, 'saveSnapshot', id + ' ' + label);
+  return listSnapshots_();
+}
+
+function listSnapshots_() {
+  snapSheet_();
+  const m = {};
+  readAll_('snapshots').forEach(function (r) {
+    if (!m[r.id]) m[r.id] = { id: r.id, createdAt: r.createdAt, adminId: r.adminId, label: r.label, size: 0 };
+    m[r.id].size += String(r.data).length;
+  });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.id < b.id ? 1 : -1; });
+}
+
+function getSnapshot_(id) {
+  snapSheet_();
+  const rows = readAll_('snapshots').filter(function (r) { return r.id === id; });
+  if (!rows.length) throw userError_('스냅샷을 찾을 수 없습니다.');
+  rows.sort(function (a, b) { return Number(a.part) - Number(b.part); });
+  return rows.map(function (r) { return r.data; }).join('');
+}
+
+function deleteSnapshot_(admin, id) {
+  const sh = snapSheet_();
+  const ids = readColumn_('snapshots', 'id');
+  for (let i = ids.length - 1; i >= 0; i--) if (ids[i] === id) sh.deleteRow(i + 2);
+  log_(admin.adminId, 'deleteSnapshot', id);
+  return listSnapshots_();
+}
+
 function deleteResult_(admin, req) {
   const id = req.targetEmpId
     ? [req.sessionId, normId_(req.empId), normId_(req.targetEmpId), req.relation].join('_')
@@ -522,7 +584,8 @@ function deleteResult_(admin, req) {
 
 function resetAll_(admin, confirmText) {
   if (confirmText !== '전체 초기화') throw userError_("확인 문구 '전체 초기화'를 정확히 입력해 주세요.");
-  ['sessions', 'assignments', 'results', 'accounts'].forEach(function (n) {
+  snapSheet_();
+  ['sessions', 'assignments', 'results', 'accounts', 'snapshots'].forEach(function (n) {
     const sh = sheet_(n);
     if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
   });

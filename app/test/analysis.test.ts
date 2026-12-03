@@ -1,6 +1,6 @@
 // 분석 모듈 검사 — 통계 기준값(scipy) + 가상 시나리오
 import { corr, ols, pearson, percentile, pValue, spearman, twoPredictor, verdict } from '../src/stats';
-import { ANALYSIS_RULES, compareYears, isManager, leaderLayout, ledLevelOf, runAnalysis } from '../src/analysis';
+import { ANALYSIS_RULES, compareYears, hqLabel, isManager, isStraight, isTrivialText, teamLabel, unmatchedOrgs, leaderLayout, ledLevelOf, runAnalysis } from '../src/analysis';
 import { convertLegacyRows, dedupeResults, excelDate, koDateTime } from '../src/legacy';
 import { PRESETS, withMeta } from '../src/seed';
 import type { SurveyResult, SurveySession } from '../src/types';
@@ -28,7 +28,7 @@ ok(fit.z.every((v, i) => Math.abs(v - zr[i]) < 0.0005), '표준화 잔차', fit.
 ok(near(spearman([1, 2, 2, 3], [2, 1, 4, 3]), 0.316228), '동순위 spearman');
 ok(pearson([1, 2], [3, 4]) === null && corr([1, 2], [1, 2]).p === null, 'n < 3이면 null');
 ok(percentile(3, [1, 2, 3, 4]) === 62.5, '백분위(같은 값 절반)');
-ok(verdict({ n: 10, r: 0.6, p: 0.01 }) === '강하게 확인' && verdict({ n: 10, r: 0.3, p: 0.01 }) === '확인' && verdict({ n: 10, r: 0.3, p: 0.2 }) === '기각' && verdict({ n: 2, r: null, p: null }) === '표본 부족', '판정 문구');
+ok(verdict({ n: 10, r: 0.6, p: 0.01 }) === '강하게 확인' && verdict({ n: 10, r: 0.3, p: 0.01 }) === '확인' && verdict({ n: 30, r: 0.3, p: 0.2 }) === '기각' && verdict({ n: 10, r: 0.59, p: 0.07 }) === '판단 보류' && verdict({ n: 2, r: null, p: null }) === '표본 부족', '판정 문구');
 
 console.log('규칙');
 ok(isManager('팀장') && isManager('본부장') && isManager('대표이사') && isManager('팀장(위험관리책임자)') && isManager('지점장'), '직책자 판별');
@@ -139,6 +139,29 @@ console.log('전년 대비');
   const back = compareYears(r, prev);
   ok(back.some((x) => x.scope === '리더' && x.name.includes('(이번 진단에 없음)') && x.cur === null), '빠진 리더는 (이번 진단에 없음)');
   ok(t.some((x) => x.scope === '팀' && x.name.endsWith('인사팀') && x.delta !== null), '같은 팀은 변화 계산');
+}
+
+console.log('P1~P3 개선');
+{
+  ok(isStraight({ q1: 5, q2: 5, q3: 5, q4: 5, q5: 5, q6: 5, q7: 5, q8: 5, q9: 5, q10: 4 }, ['q1','q2','q3','q4','q5','q6','q7','q8','q9','q10']), '일자형 판정(90%)');
+  ok(!isStraight({ q1: 5, q2: 5, q3: 4 }, ['q1', 'q2', 'q3']), '점수 문항 5개 미만은 판정 안 함');
+  const ex = runAnalysis({ culture: { session: CS, results: culture }, leader: { session: LS, results: leader }, assignments, excludeStraight: true });
+  ok(ex.checks.straight.culture === culture.length && ex.checks.cultureN === 0, '조직문화 일자형 제외(가상 응답은 모두 같은 점수)');
+  ok(ex.leaders.find((l) => l.empId === 'TL1')!.rel.본인.n === 1 && ex.checks.othersResponses === 0, '리더십은 타인 응답만 제외, 본인 평가는 유지');
+  const sc = runAnalysis({ culture: { session: CS, results: culture }, leader: { session: LS, results: leader }, assignments, company: '다라' });
+  ok(sc.checks.cultureN === 1 && sc.leaders.length === 1 && sc.leaders[0].empId === 'NOINFO', '회사 범위: 조직문화 응답자 소속·리더 소속(배정 명단)으로 거름');
+  const tl1 = r.leaders.find((l) => l.empId === 'TL1')!;
+  ok(tl1.items.length === 28 && tl1.items[0].self === 6, '리더 문항별 본인·타인 점수');
+  ok(tl1.texts.length === 0 && tl1.trivialTexts === 18, "서술형 '없음'은 따로 셈");
+  ok(isTrivialText('없음') && isTrivialText('없습니다.') && isTrivialText('-') && isTrivialText('해당 없음') && !isTrivialText('회의 시간을 줄여 주세요'), '의미 없는 서술형 판별');
+  ok(r.leaderQuestions.length === 31 && !r.leaderQuestions.some((q) => q.text.includes('(나는')) && r.leaderQuestions[0].text.startsWith('우리 조직의 리더는'), "분석 화면 문항에 '(나는, 대상)' 없음");
+  ok(hqLabel('-') === '(본부 없음)' && teamLabel('') === '(본부 직속)' && teamLabel('인사팀') === '인사팀', "'-' 조직명 표시");
+  const p2 = runAnalysis({ culture: { session: CS, results: culture.map((c) => c.empId.startsWith('M1') || c.empId === 'M2' || c.empId === 'M3' || c.empId === 'TL1' ? { ...c, employeeInfo: { ...c.employeeInfo, 팀: '인재팀' } } : c) }, assignments });
+  const um = unmatchedOrgs(p2, r);
+  const team = um.find((u) => u.level === '팀')!;
+  ok(team.prevOnly.some((o) => o.key.endsWith('인재팀')) && team.curOnly.some((o) => o.key.endsWith('인사팀')), '이름 바뀐 팀을 연결 후보로 찾음');
+  const linked = compareYears(p2, r, [{ level: '팀', prevKey: '가나|경영본부|인재팀', curKey: '가나|경영본부|인사팀' }]);
+  ok(linked.some((x) => x.scope === '팀' && x.name.includes('인사팀 (이전:') && x.delta !== null) && !linked.some((x) => x.name.includes('인재팀 (이번 진단에 없음)')), '연결하면 같은 조직으로 비교');
 }
 
 console.log('구분 정보 없는 예전 세션');

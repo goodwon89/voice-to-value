@@ -142,10 +142,12 @@ export function percentile(v: number, all: number[]): number {
   return ((below + 0.5 * same) / all.length) * 100;
 }
 
-/** 판정 문구 */
-export function verdict(c: { n: number; r: number | null; p: number | null }): '강하게 확인' | '확인' | '기각' | '표본 부족' {
+/** 판정 문구 — n이 minN보다 작고 유의하지 않으면 '판단 보류'(표본이 적어 기각이라고 말하기 어려움) */
+export type Verdict = '강하게 확인' | '확인' | '기각' | '판단 보류' | '표본 부족';
+export function verdict(c: { n: number; r: number | null; p: number | null }, minN = 20): Verdict {
   if (c.n < 3 || c.r === null || c.p === null) return '표본 부족';
   if (c.p < 0.05 && c.r >= 0.5) return '강하게 확인';
   if (c.p < 0.05 && c.r > 0) return '확인';
+  if (c.n < minN) return '판단 보류';
   return '기각';
 }

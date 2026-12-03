@@ -1,5 +1,6 @@
 // 진단 분석 — 순수 함수만(화면·서버와 무관). 산식·규칙은 프로젝트 문서 '2027-진단분석기능-개발명세' §2~§6, §11
 import type { Assignment, Question, SurveyResult, SurveySession } from './types';
+import { plainLeaderText } from './personalize';
 import { corr, mean, ols, percentile, twoPredictor, verdict, type Corr } from './stats';
 
 export const TOMO_WEIGHTS: Record<string, number> = { 즐거움: 10, 의미: 5, 성장: 1.66, '정서적 압박': -1.66, '경제적 압박': -5, 타성: -10 };
@@ -17,6 +18,12 @@ export const ANALYSIS_RULES = {
   selfGap: 0.5,
   /** 회사별 핵심 문항은 응답 이 인원 이상 회사만 */
   driverMinCompany: 30,
+  /** 이 개수보다 적은 표본에서 유의하지 않으면 '기각' 대신 '판단 보류' */
+  verdictMinN: 20,
+  /** 일자형: 점수 문항 중 같은 점수 비율이 이 값 이상(결과 엑셀 품질 표시와 같은 기준) */
+  straightRatio: 0.9,
+  /** 인구통계 직위 정렬 순서(없는 직위는 뒤에 가나다순) */
+  positionOrder: ['회장', '부회장', '사장', '부사장', '전무', '전무이사', '상무', '상무이사', '이사', '고문', '수석', '부장', '차장', '과장', '책임', '대리', '선임', '주임', '사원', '연구원', '인턴'],
   driverTop: 5,
   /** 직책에 이 말이 들어가면 직책자('26 보고서 재현 기준) */
   managerKeywords: ['대표', 'CEO', '임원', '본부장', '실장', '팀장', '지점장', '센터장', '부문장'],
@@ -41,6 +48,25 @@ const num = (v: unknown): number | null => {
 };
 const has = (title: string, kws: string[]) => kws.some((k) => title.includes(k));
 export const isManager = (title: unknown) => has(s(title), ANALYSIS_RULES.managerKeywords);
+/** '-'·빈 값 조직명을 읽기 쉽게 */
+export const hqLabel = (v: string) => (!s(v) || /^[-–—]+$/.test(s(v)) ? '(본부 없음)' : s(v));
+export const teamLabel = (v: string) => (!s(v) || /^[-–—]+$/.test(s(v)) ? '(본부 직속)' : s(v));
+export const orgLabel = (co: string, hq?: string, team?: string) =>
+  [co, hq !== undefined ? hqLabel(hq) : '', team !== undefined ? teamLabel(team) : ''].filter(Boolean).join(' ');
+
+/** 일자형 응답(같은 점수 비율 ≥ straightRatio, 점수 문항 5개 이상일 때만 판정) */
+export function isStraight(ans: Record<string, unknown>, ids: string[]): boolean {
+  const v = ids.map((id) => num(ans[id])).filter((x): x is number => x !== null);
+  if (v.length < 5) return false;
+  const f = new Map<number, number>();
+  v.forEach((x) => f.set(x, (f.get(x) || 0) + 1));
+  return Math.max(...f.values()) / v.length >= ANALYSIS_RULES.straightRatio;
+}
+
+const TRIVIAL = /^(없(음|습니다|어요|다)?|해당\s*(사항\s*)?없음|모르겠(음|습니다|다)|n\/?a|x|[-.·…\s])[.!\s]*$/i;
+/** 서술형에서 '없음'·'-' 같은 응답 */
+export const isTrivialText = (t: string) => !t.trim() || t.trim().length < 2 || TRIVIAL.test(t.trim());
+
 const genderOf = (v: unknown) => { const g = s(v); return g.startsWith('남') ? '남' : g.startsWith('여') ? '여' : g || '미기재'; };
 const ageBand = (v: unknown) => { const n = parseInt(s(v), 10); return Number.isFinite(n) && n > 0 ? `${Math.floor(n / 10) * 10}대` : '미기재'; };
 const avgOf = (ans: Record<string, unknown>, ids: string[]) => mean(ids.map((id) => num(ans[id])));
@@ -66,6 +92,7 @@ export function leaderLayout(session: SurveySession) {
     derailer: idsBy(qs, (q) => q.area === '디레일러'),
     coaching: idsBy(qs, (q) => q.area === '회사 강조 역할'),
     rec, total: all, exRec: all.filter((id) => !rec.includes(id)), questions: qs,
+    text: qs.filter((q) => q.type === 'text').map((q) => q.id),
   };
 }
 
@@ -100,6 +127,11 @@ export interface LeaderRow {
   ledLevel: '회사' | '본부' | '팀' | null; ledKey: string | null; ledName: string; orgN: number | null; orgCulture: number | null; orgTomo: number | null;
   /** 이 리더를 평가한 구성원 본인의 조직문화 응답(가설 ②③·자기인식에 사용) */
   raterN: number; raterCulture: number | null; raterTomo: number | null;
+  /** 문항별 본인·타인 점수(리더 개인 리포트) */
+  items: { qid: string; self: number | null; others: number | null }[];
+  /** 서술형(관계만 표시, 응답자 이름 없음). trivial = '없음' 등 */
+  texts: { qid: string; relation: string; text: string }[];
+  trivialTexts: number;
   matchNote: string; candidates: string[];
   perfect: number; rankInCo: number | null; rankOf: number | null; pctInCo: number | null; pctInGroup: number | null;
 }
@@ -112,17 +144,21 @@ export interface CompanyRow {
   leaderN: number; othersN: number; leadership: number | null; rec: number | null; coaching: number | null; derailer: number | null;
 }
 export interface AnalysisResult {
-  ranAt: string; version: string; label: string;
+  ranAt: string; version: string; label: string; company: string; excludeStraight: boolean;
   cultureSession?: { id: string; title: string }; leaderSession?: { id: string; title: string };
   checks: {
     cultureN: number; leaderResponses: number; othersResponses: number; leaders: number; matched: number; unmatched: number;
     partialCV: number; tomoMissing: number; leadersNoMembers: number; titleMap: { 직책: string; level: string; n: number }[];
+    /** 일자형 응답 수(제외 여부와 관계없이 센 값)와 실제 제외 여부 */
+    straight: { culture: number; leader: number; excluded: boolean };
   };
   group: {
     culture: { n: number; total: number | null; ohi: number | null; cv: number | null; tomo: number | null; mgrN: number; mgr: number | null; memN: number; mem: number | null; gap: number | null; areas: Record<string, number | null>; cvAreas: Record<string, number | null> } | null;
     leader: { othersN: number; others: number | null; rec: number | null; coaching: number | null; derailer: number | null; ohi: number | null; cv: number | null; selfN: number; self: number | null } | null;
   };
   areaNames: { culture: string[]; cultureCV: string[] };
+  /** 리더십 문항(개인 리포트·서술형 화면용) */
+  leaderQuestions: { id: string; type: string; text: string; area: string; factor: string }[];
   companies: CompanyRow[]; companyCorr: Corr | null;
   orgs: OrgAgg[]; leaders: LeaderRow[]; hypotheses: HypoRow[]; drivers: DriverRow[]; exceptions: ExceptionRow[];
   selfTypes: { type: string; n: number; orgCulture: number | null; orgTomo: number | null; member: number | null }[];
@@ -135,6 +171,10 @@ export interface AnalysisInput {
   leader?: { session: SurveySession; results: SurveyResult[] };
   assignments?: Assignment[];
   label?: string;
+  /** 이 회사만 분석(조직문화 = 응답자 소속, 리더십 = 평가 대상 리더 소속 기준) */
+  company?: string;
+  /** 일자형 응답 제외 */
+  excludeStraight?: boolean;
 }
 
 // ---------- 조직문화 ----------
@@ -256,6 +296,15 @@ function buildLeaders(
     const gap = self !== null && member !== null ? self - member : null;
     const selfType = gap === null ? null : gap > ANALYSIS_RULES.selfGap ? '과대평가' : gap < -ANALYSIS_RULES.selfGap ? '과소평가' : '일치';
     const raters = members.map((r) => cultById.get(normId(r.empId))).filter((c): c is CultureRow => !!c);
+    const items = L.total.map((qid) => ({ qid, self: selfR ? num(selfR.answers[qid]) : null, others: mean(others.map((r) => num(r.answers[qid]))) }));
+    const texts: LeaderRow['texts'] = [];
+    let trivialTexts = 0;
+    for (const r of rs) for (const qid of L.text) {
+      const t = s(r.answers?.[qid]);
+      if (!t) continue;
+      if (isTrivialText(t)) { trivialTexts++; continue; }
+      texts.push({ qid, relation: s(r.relation) || '-', text: t });
+    }
     const perfect = others.filter((r) => L.total.length && L.total.every((id) => num(r.answers[id]) === 6)).length;
 
     // 담당 조직
@@ -268,7 +317,7 @@ function buildLeaders(
       const teamK = !normKey(team) ? null : `${hqK}|${normKey(team)}`;
       if (ledLevel === '팀' && !teamK) ledLevel = '본부';
       ledKey = ledLevel === '회사' ? coK : ledLevel === '본부' ? hqK : teamK;
-      ledName = ledLevel === '회사' ? co : ledLevel === '본부' ? `${co} ${hq}` : `${co} ${hq} ${team}`;
+      ledName = ledLevel === '회사' ? co : ledLevel === '본부' ? orgLabel(co, hq) : orgLabel(co, hq, team);
       if (orgs) {
         org = orgMap.get(`${ledLevel}:${ledKey}`);
         if (!org) {
@@ -289,6 +338,7 @@ function buildLeaders(
       othersN: others.length, others: om(L.total), ohi: om(L.ohi), cv: om(L.cv), derailer: om(L.derailer), coaching: om(L.coaching), rec: om(L.rec),
       member, memberExRec: members.length ? om(L.exRec, members) : null, memberRec: members.length ? om(L.rec, members) : null, self,
       gap, selfType, ledLevel, ledKey, ledName, orgN: org ? org.n : null, orgCulture: org ? org.total : null, orgTomo: org ? org.tomo : null,
+      items, texts, trivialTexts,
       raterN: raters.length, raterCulture: mean(raters.map((c) => c.total)), raterTomo: mean(raters.map((c) => c.tomo)),
       matchNote, candidates, perfect, rankInCo: null, rankOf: null, pctInCo: null, pctInGroup: null,
     });
@@ -314,7 +364,7 @@ function drivers(
 ): DriverRow[] {
   const list = items.map((q) => ({ q, c: corr(rowsAns.map((a) => num(a[q.id])), y) })).filter((x) => x.c.r !== null);
   list.sort((a, b) => (b.c.r as number) - (a.c.r as number));
-  return list.map((x, i) => ({ target, scope, qid: x.q.id, text: x.q.text, area: x.q.area || '', factor: x.q.factor || '', c: x.c, rank: i + 1 }));
+  return list.map((x, i) => ({ target, scope, qid: x.q.id, text: plainLeaderText(x.q.text), area: x.q.area || '', factor: x.q.factor || '', c: x.c, rank: i + 1 }));
 }
 
 // ---------- 예외 ----------
@@ -328,9 +378,59 @@ function exceptions(kind: '팀' | '리더', items: { name: string; co: string; n
   return [...top, ...bottom];
 }
 
+function demoOrder(dim: string, a: string, b: string) {
+  if (dim === '직위') {
+    const o = ANALYSIS_RULES.positionOrder, ia = o.indexOf(a), ib = o.indexOf(b);
+    if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+  }
+  if (a === '미기재') return 1;
+  if (b === '미기재') return -1;
+  return a.localeCompare(b, 'ko');
+}
+
+// ---------- 범위·일자형 거르기 ----------
+function prefilter(raw: AnalysisInput) {
+  const filterLog: AnalysisResult['log'] = [];
+  const straight = { culture: 0, leader: 0, excluded: !!raw.excludeStraight };
+  const input: AnalysisInput = { ...raw };
+  const coK = raw.company ? normKey(raw.company) : '';
+  if (raw.culture) {
+    const ids = cultureLayout(raw.culture.session).total;
+    let rs = raw.culture.results;
+    if (coK) rs = rs.filter((r) => normKey(r.employeeInfo?.['그룹사명']) === coK);
+    straight.culture = rs.filter((r) => isStraight(r.answers || {}, ids)).length;
+    if (raw.excludeStraight) rs = rs.filter((r) => !isStraight(r.answers || {}, ids));
+    input.culture = { ...raw.culture, results: rs };
+  }
+  if (raw.leader) {
+    const ids = leaderLayout(raw.leader.session).total;
+    let rs = raw.leader.results;
+    if (coK) {
+      // 리더 소속: 본인 응답 → 배정 명단 → 평가자 다수 소속
+      const leaderCo = new Map<string, string>();
+      rs.filter((r) => r.relation === '본인').forEach((r) => leaderCo.set(normId(r.targetEmpId), normKey(r.employeeInfo?.['그룹사명'])));
+      (raw.assignments || []).forEach((a) => { const id = normId(a['사번']); if (!leaderCo.has(id) && s(a['그룹사명'])) leaderCo.set(id, normKey(a['그룹사명'])); });
+      const votes = groupBy(rs, (r) => normId(r.targetEmpId) || null);
+      for (const [id, list] of votes) if (!leaderCo.get(id)) {
+        const c = [...groupBy(list, (r) => normKey(r.employeeInfo?.['그룹사명']) || null)].sort((a, b) => b[1].length - a[1].length)[0];
+        if (c) leaderCo.set(id, c[0]);
+      }
+      rs = rs.filter((r) => leaderCo.get(normId(r.targetEmpId)) === coK);
+    }
+    straight.leader = rs.filter((r) => r.relation !== '본인' && isStraight(r.answers || {}, ids)).length;
+    // 본인 평가는 일자형이어도 남긴다(자기인식 비교용). 타인 응답만 제외
+    if (raw.excludeStraight) rs = rs.filter((r) => r.relation === '본인' || !isStraight(r.answers || {}, ids));
+    input.leader = { ...raw.leader, results: rs };
+  }
+  if (coK) filterLog.push({ item: '분석 범위', value: `${raw.company}만(조직문화: 응답자 소속, 리더십: 평가 대상 리더 소속)` });
+  filterLog.push({ item: `일자형 응답(같은 점수 ${ANALYSIS_RULES.straightRatio * 100}% 이상) — 조직문화 / 리더십 타인`, value: `${straight.culture} / ${straight.leader}건${raw.excludeStraight ? ' 제외함' : ' (포함하여 계산)'}` });
+  return { input, filterLog, straight };
+}
+
 // ---------- 실행 ----------
-export function runAnalysis(input: AnalysisInput): AnalysisResult {
+export function runAnalysis(raw: AnalysisInput): AnalysisResult {
   const log: AnalysisResult['log'] = [];
+  const { input, filterLog, straight } = prefilter(raw);
   const C = input.culture ? cultureRows(input.culture.session, input.culture.results) : null;
   const orgs = C ? buildOrgs(C.rows, C.L) : [];
   const LD = input.leader ? buildLeaders(input.leader.session, input.leader.results, input.assignments || [], C?.rows || null, C ? orgs : null) : null;
@@ -369,7 +469,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
 
   // A5 가설
   const hypotheses: HypoRow[] = [];
-  const H = (id: string, title: string, level: string, x: string, y: string, c: Corr, extra?: string) => hypotheses.push({ id, title, level, x, y, c, verdict: verdict(c), extra });
+  const H = (id: string, title: string, level: string, x: string, y: string, c: Corr, extra?: string) => hypotheses.push({ id, title, level, x, y, c, verdict: verdict(c, ANALYSIS_RULES.verdictMinN), extra });
   if (C) {
     for (const level of ['본부', '팀'] as const) {
       const os = orgs.filter((o) => o.level === level);
@@ -414,7 +514,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
 
   // A7 예외
   const exc: ExceptionRow[] = [];
-  if (C) exc.push(...exceptions('팀', orgs.filter((o) => o.level === '팀').map((o) => ({ name: `${o.hq} ${o.team}`, co: o.co, n: o.n, x: o.total, y: o.tomo }))));
+  if (C) exc.push(...exceptions('팀', orgs.filter((o) => o.level === '팀').map((o) => ({ name: `${hqLabel(o.hq)} ${teamLabel(o.team)}`, co: o.co, n: o.n, x: o.total, y: o.tomo }))));
   if (LD) exc.push(...exceptions('리더', leaders.map((l) => ({ name: `${l.name}(${l.empId})`, co: l.co, n: l.rel.구성원.n, x: l.memberExRec, y: l.memberRec }))));
 
   // A8 자기인식
@@ -429,7 +529,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
     const dims: [string, (r: CultureRow) => string][] = [['직위', (r) => r.직위], ['연령대', (r) => r.연령대], ['성별', (r) => r.성별], ['직책', (r) => (r.isMgr ? '직책자' : '구성원')]];
     const scopes: [string, CultureRow[]][] = [['그룹', C.rows], ...[...groupBy(C.rows, (r) => r.coK || null)].map(([, rs]) => [rs[0].co, rs] as [string, CultureRow[]])];
     for (const [scope, rs] of scopes) for (const [dim, f] of dims)
-      for (const [value, g] of [...groupBy(rs, f)].sort((a, b) => a[0].localeCompare(b[0])))
+      for (const [value, g] of [...groupBy(rs, f)].sort((a, b) => demoOrder(dim, a[0], b[0])))
         demographics.push({ scope, dim, value, n: g.length, total: mean(g.map((r) => r.total)), tomo: mean(g.map((r) => r.tomo)) });
   }
 
@@ -439,11 +539,12 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
     cultureN: C?.rows.length || 0, leaderResponses: input.leader?.results.length || 0, othersResponses: others.length, leaders: leaders.length,
     matched: leaders.filter((l) => l.orgCulture !== null).length, unmatched: C ? leaders.filter((l) => l.orgCulture === null).length : 0,
     partialCV: C ? C.rows.filter((r) => r.cv === null && C.L.cv.length > 0).length : 0, tomoMissing: C ? C.rows.filter((r) => r.tomo === null).length : 0,
-    leadersNoMembers: leaders.filter((l) => l.rel.구성원.n === 0).length, titleMap,
+    leadersNoMembers: leaders.filter((l) => l.rel.구성원.n === 0).length, titleMap, straight,
   };
 
   log.push(
     { item: '산식 버전', value: ANALYSIS_RULES.version },
+    ...filterLog,
     { item: '조직문화 세션', value: input.culture ? `${input.culture.session.id} · ${input.culture.session.title}` : '선택 안 함' },
     { item: '리더십 세션', value: input.leader ? `${input.leader.session.id} · ${input.leader.session.title}` : '선택 안 함' },
     { item: '조직문화 응답', value: checks.cultureN },
@@ -461,9 +562,10 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
   );
 
   return {
-    ranAt: new Date().toISOString(), version: ANALYSIS_RULES.version, label: input.label || '',
+    ranAt: new Date().toISOString(), version: ANALYSIS_RULES.version, label: input.label || '', company: input.company || '', excludeStraight: !!input.excludeStraight,
     cultureSession: input.culture && { id: input.culture.session.id, title: input.culture.session.title },
     leaderSession: input.leader && { id: input.leader.session.id, title: input.leader.session.title },
+    leaderQuestions: LD ? LD.L.questions.map((q) => ({ id: q.id, type: q.type, text: plainLeaderText(q.text), area: q.area || '', factor: q.factor || '' })) : [],
     checks, group, areaNames: { culture: C?.L.areas.map((a) => a.area) || [], cultureCV: C?.L.cvAreas.map((a) => a.area) || [] },
     companies, companyCorr, orgs, leaders, hypotheses, drivers: driverRows, exceptions: exc, selfTypes, demographics, log,
   };
@@ -471,7 +573,28 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
 
 // ---------- 전년 대비 ----------
 export interface TrendRow { scope: string; name: string; metric: string; prev: number | null; cur: number | null; delta: number | null }
-export function compareYears(prev: AnalysisResult, cur: AnalysisResult): TrendRow[] {
+/** 조직 개편 연결: 이전 진단의 조직(prevKey)을 이번 진단의 조직(curKey)과 같은 조직으로 본다 */
+export interface OrgLink { level: '본부' | '팀'; prevKey: string; curKey: string }
+
+const orgName = (o: OrgAgg) => (o.level === '본부' ? orgLabel(o.co, o.hq) : orgLabel(o.co, o.hq, o.team));
+
+/** 한쪽 진단에만 있는 본부·팀(연결 후보) */
+export function unmatchedOrgs(prev: AnalysisResult, cur: AnalysisResult, links: OrgLink[] = []) {
+  const out: { level: '본부' | '팀'; prevOnly: { key: string; name: string; co: string }[]; curOnly: { key: string; name: string; co: string }[] }[] = [];
+  for (const level of ['본부', '팀'] as const) {
+    const ps = prev.orgs.filter((o) => o.level === level), cs = cur.orgs.filter((o) => o.level === level);
+    const linkedP = new Set(links.filter((l) => l.level === level).map((l) => l.prevKey));
+    const linkedC = new Set(links.filter((l) => l.level === level).map((l) => l.curKey));
+    out.push({
+      level,
+      prevOnly: ps.filter((o) => !cs.some((c) => c.key === o.key) && !linkedP.has(o.key)).map((o) => ({ key: o.key, name: orgName(o), co: o.co })),
+      curOnly: cs.filter((o) => !ps.some((p) => p.key === o.key) && !linkedC.has(o.key)).map((o) => ({ key: o.key, name: orgName(o), co: o.co })),
+    });
+  }
+  return out;
+}
+
+export function compareYears(prev: AnalysisResult, cur: AnalysisResult, links: OrgLink[] = []): TrendRow[] {
   const out: TrendRow[] = [];
   const push = (scope: string, name: string, metric: string, p: number | null | undefined, c: number | null | undefined) =>
     out.push({ scope, name, metric, prev: p ?? null, cur: c ?? null, delta: p != null && c != null ? c - p : null });
@@ -489,16 +612,20 @@ export function compareYears(prev: AnalysisResult, cur: AnalysisResult): TrendRo
     push('회사', c.co, '리더십 타인 종합', p?.leadership, c.leadership);
     push('회사', c.co, '추천지수', p?.rec, c.rec);
   }
-  // 이름이 같은 조직·사번이 같은 리더끼리 비교. 한쪽에만 있으면 '신규' 또는 '이번 진단에 없음'으로 남긴다(조직 개편·리더 교체 확인용)
-  const orgName = (o: OrgAgg) => (o.level === '본부' ? `${o.co} ${o.hq}` : `${o.co} ${o.hq} ${o.team}`);
+  // 이름이 같은 조직(또는 연결한 조직)·사번이 같은 리더끼리 비교. 한쪽에만 있으면 '(신규)' 또는 '(이번 진단에 없음)'
   for (const level of ['본부', '팀'] as const) {
     const cs = cur.orgs.filter((x) => x.level === level), ps = prev.orgs.filter((x) => x.level === level);
+    const lk = links.filter((l) => l.level === level);
+    const used = new Set<string>();
     for (const o of cs) {
-      const p = ps.find((x) => x.key === o.key);
-      push(level, orgName(o) + (p ? '' : ' (신규)'), '조직문화 종합', p?.total, o.total);
-      push(level, orgName(o) + (p ? '' : ' (신규)'), '총동기지수', p?.tomo, o.tomo);
+      const link = lk.find((l) => l.curKey === o.key);
+      const p = ps.find((x) => x.key === o.key) || (link ? ps.find((x) => x.key === link.prevKey) : undefined);
+      if (p) used.add(p.key);
+      const name = orgName(o) + (!p ? ' (신규)' : p.key !== o.key ? ` (이전: ${orgName(p)})` : '');
+      push(level, name, '조직문화 종합', p?.total, o.total);
+      push(level, name, '총동기지수', p?.tomo, o.tomo);
     }
-    for (const p of ps.filter((x) => !cs.some((o) => o.key === x.key))) {
+    for (const p of ps.filter((x) => !used.has(x.key))) {
       push(level, orgName(p) + ' (이번 진단에 없음)', '조직문화 종합', p.total, null);
       push(level, orgName(p) + ' (이번 진단에 없음)', '총동기지수', p.tomo, null);
     }

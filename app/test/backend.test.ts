@@ -126,6 +126,20 @@ console.log('지난 진단 가져오기');
   ok(!imp('OLD', new Array(501).fill({ empId: 'z' })).ok, '한 번에 500건 제한');
 }
 
+console.log('분석 스냅샷');
+{
+  const big = 'x'.repeat(90000);
+  const parts = big.match(/.{1,40000}/g)!;
+  ok(!C({ action: 'saveSnapshot', token: AT, label: '', parts }).ok, '이름 없으면 거부');
+  ok(!C({ action: 'saveSnapshot', token: AT, label: 'a', parts: ['y'.repeat(45001)] }).ok, '조각 크기 제한');
+  const sv = C({ action: 'saveSnapshot', token: AT, label: '27 오너 보고', parts });
+  ok(sv.ok && sv.data.length === 1 && sv.data[0].size === 90000, '저장·목록(조각 3개 합)', sv);
+  const id = sv.data[0].id;
+  ok(C({ action: 'getSnapshot', token: AT, id }).data === big, '조각 순서대로 다시 합침');
+  ok(!C({ action: 'getSnapshot', token: 'bad', id }).ok, '관리자 토큰 필요');
+  ok(C({ action: 'deleteSnapshot', token: AT, id }).data.length === 0, '삭제');
+}
+
 console.log('잠금 · 초기화');
 for (let i = 0; i < 5; i++) C({ action: 'login', company: '상상인', empId: 'A001', secret: 'Wrong0000' });
 ok(C({ action: 'login', company: '상상인', empId: 'A001', secret: 'Hello2027' }).error?.includes('로그인이 제한'), '5회 실패 → 잠금');

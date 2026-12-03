@@ -28,3 +28,6 @@ export function personalize(text: string, target: { name: string; relation: stri
     .replace(new RegExp(`(${MARK.source})\\s*와`, 'g'), `${who}과`)
     .replace(MARK, who);
 }
+
+/** 분석 화면용: '(나는, 대상)' 표기를 빼고 '우리 조직의 리더는'처럼 읽히게 */
+export const plainLeaderText = (text: string) => text.replace(/\s*\(나는,\s*대상\)\s*/g, (m, off: number, all: string) => (/\s/.test(all[off + m.length] || '') || /[는가와]/.test(all[off + m.length] || '') ? '' : ' '));

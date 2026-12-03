@@ -1,6 +1,8 @@
 // API 클라이언트 — 운영: Apps Script 웹 앱 / 미리보기: 브라우저 안에서 같은 Code.gs 실행
 import type { Assignment, DashboardItem, LoginResult, SubmissionKey, SurveyResult, SurveySession } from './types';
 
+export interface SnapshotMeta { id: string; createdAt: string; adminId: string; label: string; size: number }
+
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
 export const IS_PREVIEW = !API_URL;
 
@@ -70,6 +72,10 @@ export const api = {
   deleteResult: (p: { sessionId: string; empId: string; targetEmpId?: string; relation?: string }) =>
     call<SubmissionKey[]>({ action: 'deleteResult', token: token(), ...p }),
   resetPassword: (empId: string) => call<boolean>({ action: 'resetPassword', token: token(), empId }),
+  saveSnapshot: (label: string, parts: string[]) => call<SnapshotMeta[]>({ action: 'saveSnapshot', token: token(), label, parts }),
+  listSnapshots: () => call<SnapshotMeta[]>({ action: 'listSnapshots', token: token() }),
+  getSnapshot: (id: string) => call<string>({ action: 'getSnapshot', token: token(), id }),
+  deleteSnapshot: (id: string) => call<SnapshotMeta[]>({ action: 'deleteSnapshot', token: token(), id }),
   importResults: (sessionId: string, results: SurveyResult[]) => call<{ added: number; skipped: number }>({ action: 'importResults', token: token(), sessionId, results }),
   resetAll: (confirmText: string) => call<boolean>({ action: 'resetAll', token: token(), confirmText }),
 };
