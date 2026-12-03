@@ -166,3 +166,27 @@ function cleanSelfTest() {
   sweep('accounts', function (o) { return isTestEmp(o['사번']); });
   Logger.log('테스트 데이터를 지웠습니다.');
 }
+
+/**
+ * '27 분석 화면 확인용 더미 응답(사번 DM27로 시작)을 C2027·L2027에서 지웁니다.
+ * 실제 '27 진단을 열기 전에 편집기에서 한 번 실행하세요. 실제 임직원 응답은 건드리지 않습니다.
+ */
+function cleanDummy27() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = sheet_('results');
+    const vals = sh.getDataRange().getValues();
+    const head = vals[0];
+    const si = head.indexOf('sessionId'), ei = head.indexOf('empId');
+    const keep = vals.slice(1).filter(function (r) {
+      return !((r[si] === 'C2027' || r[si] === 'L2027') && /^DM27\d{4}$/.test(String(r[ei])));
+    });
+    const removed = vals.length - 1 - keep.length;
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, head.length).clearContent();
+    if (keep.length) sh.getRange(2, 1, keep.length, head.length).setNumberFormat('@').setValues(keep);
+    Logger.log('더미 응답 ' + removed + '건을 지웠습니다. 남은 응답 ' + keep.length + '건.');
+  } finally {
+    lock.releaseLock();
+  }
+}
