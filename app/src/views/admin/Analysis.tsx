@@ -4,7 +4,7 @@ import { api, ApiError } from '../../api';
 import { ANALYSIS_RULES, compareYears, runAnalysis, type AnalysisResult, type TrendRow } from '../../analysis';
 import { exportAnalysis, fmtP } from '../../analysisExcel';
 import { convertLegacyRows, dedupeResults, type LegacyFileReport } from '../../legacy';
-import { PRESETS } from '../../seed';
+import { PRESETS, withMeta } from '../../seed';
 import type { Assignment, SurveyResult, SurveySession } from '../../types';
 import { Icon, useUI } from '../../ui';
 
@@ -24,8 +24,9 @@ const verdictChip = (v: string) => (v === '강하게 확인' ? 'ok' : v === '확
 
 type Tab = '요약' | '회사별' | '가설 검증' | '핵심 문항' | '예외·자기인식' | '조직별' | '리더별' | '인구통계' | '전년 대비' | '데이터 점검';
 
-export default function Analysis({ sessions, assignments, setSessions }: Props) {
+export default function Analysis({ sessions: raw, assignments, setSessions }: Props) {
   const ui = useUI();
+  const sessions = useMemo(() => raw.map(withMeta), [raw]);
   const cultures = useMemo(() => sessions.filter(isCulture).sort(byStart), [sessions]);
   const leadersS = useMemo(() => sessions.filter(isLeader).sort(byStart), [sessions]);
   const [cId, setCId] = useState('');
@@ -112,7 +113,7 @@ export default function Analysis({ sessions, assignments, setSessions }: Props) 
         </section>
       )}
 
-      <LegacyImport sessions={sessions} setSessions={setSessions} />
+      <LegacyImport sessions={raw} setSessions={setSessions} />
     </>
   );
 }

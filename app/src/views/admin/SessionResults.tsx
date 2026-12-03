@@ -4,6 +4,7 @@ import { exportIncomplete, exportResults, MULTI_RULE } from '../../excel';
 import * as XLSX from 'xlsx';
 import type { Assignment, SubmissionKey, SurveySession } from '../../types';
 import { Icon, useUI } from '../../ui';
+import { withMeta } from '../../seed';
 
 interface Props {
   session: SurveySession;
@@ -96,7 +97,7 @@ export default function SessionResults({ session, assignments, setAssignments, o
     try {
       const rows = await api.exportResults(session.id);
       if (!rows.length) return ui.alert('알림', '참여한 데이터가 없습니다.');
-      exportResults(session, rows);
+      exportResults(withMeta(session), rows);
     } catch (e) { ui.alert('오류', e instanceof ApiError ? e.message : '결과를 불러오는데 실패했습니다.'); }
     finally { setBusy(false); }
   };

@@ -511,3 +511,15 @@ export const PRESETS = {
   조직문화: { type: '조직문화', surveyType: '일반', description: CULTURE_DESCRIPTION, guidanceText: CULTURE_GUIDANCE, questions: CULTURE_QUESTIONS, sectionHeaders: CULTURE_HEADERS },
   리더십: { type: '리더십', surveyType: '다면', description: LEADERSHIP_DESCRIPTION, guidanceText: LEADERSHIP_GUIDANCE, questions: LEADERSHIP_QUESTIONS, sectionHeaders: LEADERSHIP_HEADERS },
 } as const satisfies Record<string, Partial<SurveySession>>;
+
+/**
+ * 구분·측정요소가 들어가기 전에 저장한 세션(예: 12-02에 만든 C2027)에 기본 문항 정보를 채운다.
+ * 문항 수·유형이 기본 문항과 같을 때만, 비어 있는 칸만 채운다(저장된 세션은 바꾸지 않음).
+ */
+export function withMeta(s: SurveySession): SurveySession {
+  if (s.questions.some((q) => q.area)) return s;
+  const p = s.surveyType === '다면' ? PRESETS.리더십 : PRESETS.조직문화;
+  const same = s.questions.length === p.questions.length && s.questions.every((q, i) => q.type === p.questions[i].type);
+  if (!same) return s;
+  return { ...s, questions: s.questions.map((q, i) => ({ ...q, area: p.questions[i].area, factor: p.questions[i].factor, direction: p.questions[i].direction })) };
+}

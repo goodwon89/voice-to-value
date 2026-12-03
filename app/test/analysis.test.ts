@@ -2,7 +2,7 @@
 import { corr, ols, pearson, percentile, pValue, spearman, twoPredictor, verdict } from '../src/stats';
 import { ANALYSIS_RULES, isManager, leaderLayout, ledLevelOf, runAnalysis } from '../src/analysis';
 import { convertLegacyRows, dedupeResults, excelDate, koDateTime } from '../src/legacy';
-import { PRESETS } from '../src/seed';
+import { PRESETS, withMeta } from '../src/seed';
 import type { SurveyResult, SurveySession } from '../src/types';
 
 let pass = 0, fail = 0;
@@ -129,6 +129,15 @@ ok(dedupeResults([...conv.results, conv.results[0]]).duplicates === 1, '중복 �
 let threw = false;
 try { convertLegacyRows([{ ...row45('S', 'a'), q46: 1 }], CS); } catch { threw = true; }
 ok(threw, '알 수 없는 문항 수는 중단');
+
+console.log('구분 정보 없는 예전 세션');
+{
+  const bare = { ...CS, questions: CS.questions.map(({ area, factor, direction, ...q }) => { void area; void factor; void direction; return q; }) };
+  const fixed = withMeta(bare);
+  ok(fixed.questions[38].area === '총동기지수' && fixed.questions[38].factor === '즐거움', '기본 문항 정보 채움');
+  ok(withMeta({ ...bare, questions: bare.questions.slice(0, 40) }).questions[0].area === undefined, '문항 수가 다르면 그대로');
+  ok(withMeta(CS) === CS, '이미 있으면 그대로');
+}
 
 console.log(`\n결과: ${pass}개 통과, ${fail}개 실패`);
 process.exit(fail ? 1 : 0);
