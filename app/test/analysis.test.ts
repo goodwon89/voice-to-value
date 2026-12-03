@@ -1,6 +1,6 @@
 // 분석 모듈 검사 — 통계 기준값(scipy) + 가상 시나리오
 import { corr, ols, pearson, percentile, pValue, spearman, twoPredictor, verdict } from '../src/stats';
-import { ANALYSIS_RULES, isManager, leaderLayout, ledLevelOf, runAnalysis } from '../src/analysis';
+import { ANALYSIS_RULES, compareYears, isManager, leaderLayout, ledLevelOf, runAnalysis } from '../src/analysis';
 import { convertLegacyRows, dedupeResults, excelDate, koDateTime } from '../src/legacy';
 import { PRESETS, withMeta } from '../src/seed';
 import type { SurveyResult, SurveySession } from '../src/types';
@@ -129,6 +129,17 @@ ok(dedupeResults([...conv.results, conv.results[0]]).duplicates === 1, '중복 �
 let threw = false;
 try { convertLegacyRows([{ ...row45('S', 'a'), q46: 1 }], CS); } catch { threw = true; }
 ok(threw, '알 수 없는 문항 수는 중단');
+
+console.log('전년 대비');
+{
+  const prev = runAnalysis({ culture: { session: CS, results: culture.filter((c) => c.empId !== 'M4' && c.empId !== 'M5' && c.empId !== 'TL2') }, leader: { session: LS, results: leader.filter((l) => l.targetEmpId !== 'TL2') }, assignments });
+  const t = compareYears(prev, r);
+  ok(t.some((x) => x.scope === '팀' && x.name.endsWith('재무팀 (신규)') && x.prev === null), '새로 생긴 팀은 (신규)');
+  ok(t.some((x) => x.scope === '리더' && x.name.startsWith('리더TL2(TL2) (신규)')), '새 리더는 (신규)');
+  const back = compareYears(r, prev);
+  ok(back.some((x) => x.scope === '리더' && x.name.includes('(이번 진단에 없음)') && x.cur === null), '빠진 리더는 (이번 진단에 없음)');
+  ok(t.some((x) => x.scope === '팀' && x.name.endsWith('인사팀') && x.delta !== null), '같은 팀은 변화 계산');
+}
 
 console.log('구분 정보 없는 예전 세션');
 {

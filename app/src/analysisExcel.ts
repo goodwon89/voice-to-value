@@ -44,7 +44,7 @@ export function exportAnalysis(r: AnalysisResult, trend: TrendRow[] | null, prev
       핵심가치: n2(x.cv), 총동기지수: n2(x.tomo), '리더 수': x.leaderN, '리더십 타인 응답': x.othersN,
       '리더십 타인 종합': n2(x.leadership), 추천지수: n2(x.rec), '육성·코칭': n2(x.coaching), 디레일러: n2(x.derailer),
     })),
-    ...(r.companyCorr ? [{ 그룹사: `회사 단위 상관(조직문화 종합 × 리더십 타인 종합) 참고치: r = ${n3(r.companyCorr.r)}, n = ${r.companyCorr.n}개사` }] : []),
+    ...(r.companyCorr && r.companyCorr.r !== null ? [{ 그룹사: `회사 단위 상관(조직문화 종합 × 리더십 타인 종합) 참고치: r = ${n3(r.companyCorr.r)}, n = ${r.companyCorr.n}개사` }] : []),
   ]);
 
   add('가설검증', r.hypotheses.map((h) => ({
@@ -80,7 +80,7 @@ export function exportAnalysis(r: AnalysisResult, trend: TrendRow[] | null, prev
   })), ['사번']);
 
   add('인구통계', r.demographics.map((d) => ({ 범위: d.scope, 구분: d.dim, 값: d.value, 응답: d.n, '조직문화 종합': n2(d.total), 총동기지수: n2(d.tomo) })));
-  if (trend) add('전년대비', trend.map((t) => ({ 단위: t.scope, 대상: t.name, 지표: t.metric, [`이전(${prevLabel})`]: n2(t.prev), 이번: n2(t.cur), 변화: n2(t.delta) })));
+  if (trend) add('전년대비', trend.map((t) => ({ 단위: t.scope, 대상: t.name, 지표: t.metric, [`이전(${prevLabel})`]: n2(t.prev), 이번: n2(t.cur), 변화: t.delta === null ? '' : Math.round(t.delta * 100) / 100 || 0 })));
   add('데이터점검', [
     ...r.checks.titleMap.map((t) => ({ 항목: '직책 → 담당 단위', 값: `${t.직책} → ${t.level}`, 인원: t.n })),
     ...r.leaders.filter((x) => x.matchNote).map((x) => ({ 항목: '담당 조직 매칭', 값: `${x.name}(${x.empId}) ${x.co} ${x.hq} ${x.team} ${x.직책}`, 인원: x.matchNote + (x.candidates.length ? ` · 후보: ${x.candidates.join(', ')}` : '') })),

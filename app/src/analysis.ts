@@ -489,18 +489,29 @@ export function compareYears(prev: AnalysisResult, cur: AnalysisResult): TrendRo
     push('회사', c.co, '리더십 타인 종합', p?.leadership, c.leadership);
     push('회사', c.co, '추천지수', p?.rec, c.rec);
   }
-  for (const o of cur.orgs.filter((x) => x.level !== '회사')) {
-    const p = prev.orgs.find((x) => x.level === o.level && x.key === o.key);
-    if (!p) continue;
-    const name = o.level === '본부' ? `${o.co} ${o.hq}` : `${o.co} ${o.hq} ${o.team}`;
-    push(o.level, name, '조직문화 종합', p.total, o.total);
-    push(o.level, name, '총동기지수', p.tomo, o.tomo);
+  // 이름이 같은 조직·사번이 같은 리더끼리 비교. 한쪽에만 있으면 '신규' 또는 '이번 진단에 없음'으로 남긴다(조직 개편·리더 교체 확인용)
+  const orgName = (o: OrgAgg) => (o.level === '본부' ? `${o.co} ${o.hq}` : `${o.co} ${o.hq} ${o.team}`);
+  for (const level of ['본부', '팀'] as const) {
+    const cs = cur.orgs.filter((x) => x.level === level), ps = prev.orgs.filter((x) => x.level === level);
+    for (const o of cs) {
+      const p = ps.find((x) => x.key === o.key);
+      push(level, orgName(o) + (p ? '' : ' (신규)'), '조직문화 종합', p?.total, o.total);
+      push(level, orgName(o) + (p ? '' : ' (신규)'), '총동기지수', p?.tomo, o.tomo);
+    }
+    for (const p of ps.filter((x) => !cs.some((o) => o.key === x.key))) {
+      push(level, orgName(p) + ' (이번 진단에 없음)', '조직문화 종합', p.total, null);
+      push(level, orgName(p) + ' (이번 진단에 없음)', '총동기지수', p.tomo, null);
+    }
   }
   for (const l of cur.leaders) {
     const p = prev.leaders.find((x) => x.empId === l.empId);
-    if (!p) continue;
-    push('리더', `${l.name}(${l.empId})`, '리더십 타인 종합', p.others, l.others);
-    push('리더', `${l.name}(${l.empId})`, '추천지수', p.rec, l.rec);
+    const name = `${l.name}(${l.empId})${p ? '' : ' (신규)'}`;
+    push('리더', name, '리더십 타인 종합', p?.others, l.others);
+    push('리더', name, '추천지수', p?.rec, l.rec);
+  }
+  for (const p of prev.leaders.filter((x) => !cur.leaders.some((l) => l.empId === x.empId))) {
+    push('리더', `${p.name}(${p.empId}) (이번 진단에 없음)`, '리더십 타인 종합', p.others, null);
+    push('리더', `${p.name}(${p.empId}) (이번 진단에 없음)`, '추천지수', p.rec, null);
   }
   return out;
 }

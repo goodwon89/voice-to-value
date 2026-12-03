@@ -362,12 +362,19 @@ function Trend({ rows, label }: { rows: TrendRow[]; label: string }) {
         <thead><tr><th>대상</th><th>지표</th><th className="r">이전({label})</th><th className="r">이번</th><th className="r">변화</th></tr></thead>
         <tbody>{view.map((t, i) => (
           <tr key={i}><td className="small">{t.name}</td><td className="small">{t.metric}</td><td className="r mono">{f2(t.prev)}</td><td className="r mono">{f2(t.cur)}</td>
-            <td className="r mono" style={{ color: t.delta === null ? undefined : t.delta < 0 ? 'var(--warn)' : 'var(--ok)' }}>{t.delta === null ? '-' : (t.delta > 0 ? '+' : '') + t.delta.toFixed(2)}</td></tr>
+            <Delta v={t.delta} /></tr>
         ))}</tbody>
       </table></div>
-      <p className="tiny faint">본부·팀은 이름이 같은 조직끼리, 리더는 사번이 같은 사람끼리 비교합니다. 조직 개편으로 이름이 바뀐 곳은 비교되지 않습니다.</p>
+      <p className="tiny faint">본부·팀은 이름이 같은 조직끼리, 리더는 사번이 같은 사람끼리 비교합니다. 조직 개편으로 이름이 바뀐 곳이나 리더가 바뀐 경우는 '(신규)'와 '(이번 진단에 없음)'으로 따로 표시됩니다.</p>
     </div>
   );
+}
+
+function Delta({ v }: { v: number | null }) {
+  if (v === null) return <td className="r mono">-</td>;
+  const r = Math.round(v * 100) / 100;
+  const txt = r === 0 ? '0.00' : (r > 0 ? '+' : '') + r.toFixed(2);
+  return <td className="r mono" style={{ color: r < 0 ? 'var(--warn)' : r > 0 ? 'var(--ok)' : undefined }}>{txt}</td>;
 }
 
 /* ---------- 데이터 점검 ---------- */

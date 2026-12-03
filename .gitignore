@@ -8,3 +8,4 @@ qa/*.png
 !app/.env.production
 qa/shots3/
 docs/
+qa/shots4/
